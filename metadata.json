@@ -1,0 +1,6 @@
+{
+  "name": "Dialer 2.0",
+  "description": "Classic Android dialer workspace with a real-time video-editor-style Customise Centre, shared layout renderer, keyframe animation timeline, Liquid Glass optics, Dynamic Island call mode, and centralised SIM routing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
