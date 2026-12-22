@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.telecom.PhoneAccount
 import android.telecom.PhoneAccountHandle
@@ -16,18 +17,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-/**
- * Single central outgoing-call routing manager for Dialer 2.0.
- *
- * Every entry point (Dialpad, Contacts, Recents, Missed Callbacks, Notification
- * Actions, Favorites) MUST invoke placeCall(...) or resolveRoute(...).
- *
- * Guarantees:
- * 1. Incoming call SIM metadata NEVER overrides the configured default SIM.
- * 2. If SIM 2 is configured and unavailable, returns BlockedUnavailable —
- *    NEVER silently falls back to SIM 1.
- * 3. Emergency numbers always bypass user SIM policy.
- */
 class CentralSimRouter(private val context: Context) {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -36,7 +25,7 @@ class CentralSimRouter(private val context: Context) {
     private val _policy = MutableStateFlow(loadPolicy())
     val policy: StateFlow<SimPolicy> = _policy.asStateFlow()
 
-    private val _auditLogs = MutableStateFlow<List<RouteAuditEntry>>(emptyList())
+    private val _auditLogs = MutableStateFlow(loadAuditLogs())
     val auditLogs: StateFlow<List<RouteAuditEntry>> = _auditLogs.asStateFlow()
 
     fun setPolicy(next: SimPolicy) {
@@ -48,6 +37,11 @@ class CentralSimRouter(private val context: Context) {
         val raw = prefs.getString(KEY_POLICY, SimPolicy.ASK_EVERY_TIME.name)
         return runCatching { SimPolicy.valueOf(raw ?: SimPolicy.ASK_EVERY_TIME.name) }
             .getOrDefault(SimPolicy.ASK_EVERY_TIME)
+    }
+
+    private fun loadAuditLogs(): List<RouteAuditEntry> {
+        val raw = prefs.getString(KEY_LOGS, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<RouteAuditEntry>>(raw) }.getOrDefault(emptyList())
     }
 
     @SuppressLint("MissingPermission")
@@ -71,7 +65,12 @@ class CentralSimRouter(private val context: Context) {
             val carrier = matchedSub?.carrierName?.toString()
                 ?: account?.label?.toString()
                 ?: "SIM ${slotIndex + 1}"
-            val number = matchedSub?.number.orEmpty()
+            val number = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && matchedSub != null) {
+                runCatching { subMgr?.getPhoneNumber(matchedSub.subscriptionId).orEmpty() }.getOrDefault("")
+            } else {
+                @Suppress("DEPRECATION")
+                matchedSub?.number.orEmpty()
+            }
 
             SimAccountInfo(
                 slotIndex = slotIndex,
@@ -84,61 +83,6 @@ class CentralSimRouter(private val context: Context) {
                 available = account?.isEnabled ?: true
             )
         }.sortedBy { it.slotIndex }
-    }
-
-    /**
-     * Pure resolution logic testable on JVM without an Android device.
-     */
-    fun resolveRoutePure(
-        number: String,
-        entryPoint: CallEntryPoint,
-        configuredPolicy: SimPolicy,
-        availableAccounts: List<SimAccountInfo>,
-        isEmergency: Boolean,
-        incomingSimSlotIgnored: Int? = null
-    ): CallRouteResult {
-        if (isEmergency) {
-            recordAudit(number, CallEntryPoint.EMERGENCY, configuredPolicy, "EMERGENCY", "emergency_bypass")
-            return CallRouteResult.Routed(handle = null, isEmergency = true, simLabel = "Emergency")
-        }
-
-        if (configuredPolicy == SimPolicy.ASK_EVERY_TIME) {
-            recordAudit(number, entryPoint, configuredPolicy, null, "prompted")
-            return CallRouteResult.NeedsSelection(
-                accounts = availableAccounts.filter { it.available },
-                number = number,
-                entryPoint = entryPoint
-            )
-        }
-
-        val targetSlot = if (configuredPolicy == SimPolicy.SIM_1) 0 else 1
-        val target = availableAccounts.firstOrNull { it.slotIndex == targetSlot }
-
-        if (target == null || !target.available || target.accountHandle == null) {
-            val label = "SIM ${targetSlot + 1}"
-            val message = "$label is unavailable. Call blocked to prevent silent fallback to another SIM."
-            recordAudit(number, entryPoint, configuredPolicy, null, "blocked_unavailable", message)
-            return CallRouteResult.BlockedUnavailable(message)
-        }
-
-        val ignoredNote = if (incomingSimSlotIgnored != null && incomingSimSlotIgnored != targetSlot) {
-            " (ignored incoming SIM ${incomingSimSlotIgnored + 1})"
-        } else {
-            ""
-        }
-
-        recordAudit(
-            destinationNumber = number,
-            entryPoint = entryPoint,
-            policy = configuredPolicy,
-            resolvedHandleKey = target.handleKey,
-            outcome = "routed$ignoredNote"
-        )
-        return CallRouteResult.Routed(
-            handle = target.accountHandle,
-            isEmergency = false,
-            simLabel = "${target.displayName} · ${target.carrierName}"
-        )
     }
 
     @SuppressLint("MissingPermission")
@@ -157,28 +101,51 @@ class CentralSimRouter(private val context: Context) {
             return CallRouteResult.BlockedUnavailable("CALL_PHONE permission is required to place calls.")
         }
 
+        @Suppress("DEPRECATION")
         val isEmergency = PhoneNumberUtils.isEmergencyNumber(number)
         val accounts = listSimAccounts()
 
-        val resolution = if (explicitSimSlotOverride != null && !isEmergency) {
+        val decision = if (explicitSimSlotOverride != null && !isEmergency) {
             val chosen = accounts.firstOrNull { it.slotIndex == explicitSimSlotOverride && it.available }
             if (chosen?.accountHandle != null) {
-                recordAudit(number, entryPoint, _policy.value, chosen.handleKey, "user_selected")
-                CallRouteResult.Routed(chosen.accountHandle, false, "${chosen.displayName} · ${chosen.carrierName}")
+                PureRouteDecision(
+                    result = CallRouteResult.Routed(chosen.accountHandle, false, "${chosen.displayName} · ${chosen.carrierName}"),
+                    entryPoint = entryPoint,
+                    handleKey = chosen.handleKey,
+                    outcome = "user_selected"
+                )
             } else {
-                CallRouteResult.BlockedUnavailable("Selected SIM ${explicitSimSlotOverride + 1} is unavailable.")
+                val msg = "Selected SIM ${explicitSimSlotOverride + 1} is unavailable."
+                PureRouteDecision(
+                    result = CallRouteResult.BlockedUnavailable(msg),
+                    entryPoint = entryPoint,
+                    handleKey = null,
+                    outcome = "blocked_unavailable",
+                    blockedReason = msg
+                )
             }
         } else {
-            resolveRoutePure(
+            evaluateRoutePolicy(
                 number = number,
                 entryPoint = entryPoint,
                 configuredPolicy = _policy.value,
                 availableAccounts = accounts,
                 isEmergency = isEmergency,
-                incomingSimSlotIgnored = incomingSimSlotIgnored
+                incomingSimSlotIgnored = incomingSimSlotIgnored,
+                requireNonNullHandle = true
             )
         }
 
+        recordAudit(
+            destinationNumber = number,
+            entryPoint = decision.entryPoint,
+            policy = _policy.value,
+            resolvedHandleKey = decision.handleKey,
+            outcome = decision.outcome,
+            blockedReason = decision.blockedReason
+        )
+
+        val resolution = decision.result
         if (resolution is CallRouteResult.Routed) {
             val telecom = context.getSystemService(TelecomManager::class.java)
                 ?: return CallRouteResult.BlockedUnavailable("Telecom service unavailable.")
@@ -223,9 +190,81 @@ class CentralSimRouter(private val context: Context) {
         }
     }
 
+    data class PureRouteDecision(
+        val result: CallRouteResult,
+        val entryPoint: CallEntryPoint,
+        val handleKey: String?,
+        val outcome: String,
+        val blockedReason: String? = null
+    )
+
     companion object {
         private const val PREFS_NAME = "dialer2_sim_router"
         private const val KEY_POLICY = "default_sim_policy"
         private const val KEY_LOGS = "routing_audit_logs"
+
+        fun evaluateRoutePolicy(
+            number: String,
+            entryPoint: CallEntryPoint,
+            configuredPolicy: SimPolicy,
+            availableAccounts: List<SimAccountInfo>,
+            isEmergency: Boolean,
+            incomingSimSlotIgnored: Int? = null,
+            requireNonNullHandle: Boolean = true
+        ): PureRouteDecision {
+            if (isEmergency) {
+                return PureRouteDecision(
+                    result = CallRouteResult.Routed(handle = null, isEmergency = true, simLabel = "Emergency"),
+                    entryPoint = CallEntryPoint.EMERGENCY,
+                    handleKey = "EMERGENCY",
+                    outcome = "emergency_bypass"
+                )
+            }
+
+            if (configuredPolicy == SimPolicy.ASK_EVERY_TIME) {
+                return PureRouteDecision(
+                    result = CallRouteResult.NeedsSelection(
+                        accounts = availableAccounts.filter { it.available },
+                        number = number,
+                        entryPoint = entryPoint
+                    ),
+                    entryPoint = entryPoint,
+                    handleKey = null,
+                    outcome = "prompted"
+                )
+            }
+
+            val targetSlot = if (configuredPolicy == SimPolicy.SIM_1) 0 else 1
+            val target = availableAccounts.firstOrNull { it.slotIndex == targetSlot }
+
+            if (target == null || !target.available || (requireNonNullHandle && target.accountHandle == null)) {
+                val label = "SIM ${targetSlot + 1}"
+                val message = "$label is unavailable. Call blocked to prevent silent fallback to another SIM."
+                return PureRouteDecision(
+                    result = CallRouteResult.BlockedUnavailable(message),
+                    entryPoint = entryPoint,
+                    handleKey = null,
+                    outcome = "blocked_unavailable",
+                    blockedReason = message
+                )
+            }
+
+            val ignoredNote = if (incomingSimSlotIgnored != null && incomingSimSlotIgnored != targetSlot) {
+                " (ignored incoming SIM ${incomingSimSlotIgnored + 1})"
+            } else {
+                ""
+            }
+
+            return PureRouteDecision(
+                result = CallRouteResult.Routed(
+                    handle = target.accountHandle,
+                    isEmergency = false,
+                    simLabel = "${target.displayName} · ${target.carrierName}"
+                ),
+                entryPoint = entryPoint,
+                handleKey = target.handleKey,
+                outcome = "routed$ignoredNote"
+            )
+        }
     }
 }

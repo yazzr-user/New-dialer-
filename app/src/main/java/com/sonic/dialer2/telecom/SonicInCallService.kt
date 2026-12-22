@@ -7,11 +7,6 @@ import android.telecom.InCallService
 import com.sonic.dialer2.DialerApplication
 import com.sonic.dialer2.InCallActivity
 
-/**
- * Genuine Android [InCallService] handling incoming, outgoing, and ongoing calls,
- * call waiting, audio routing, and full-screen presentation without overriding
- * system ringtone or vibration configuration.
- */
 class SonicInCallService : InCallService() {
 
     private val callCallback = object : Call.Callback() {
@@ -35,14 +30,17 @@ class SonicInCallService : InCallService() {
         call.registerCallback(callCallback)
         CallStateRepository.addCall(call)
 
-        val state = call.details?.state ?: Call.STATE_RINGING
+        val state = CallStateRepository.getCallStateCompat(call)
         updateNotificationOrScreen(call, state)
 
-        // Launch native InCallActivity immediately when full-screen presentation is active
-        val intent = Intent(this, InCallActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val app = application as DialerApplication
+        val shouldOpenFullScreen = state != Call.STATE_RINGING || app.layoutStorage.config.value.fullScreenIncoming
+        if (shouldOpenFullScreen) {
+            val intent = Intent(this, InCallActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            runCatching { startActivity(intent) }
         }
-        startActivity(intent)
     }
 
     override fun onCallRemoved(call: Call) {
@@ -56,7 +54,9 @@ class SonicInCallService : InCallService() {
         }
     }
 
+    @Deprecated("Deprecated in API 34, kept for API 26–33 compatibility including Realme 8 5G Android 13")
     override fun onCallAudioStateChanged(audioState: CallAudioState?) {
+        @Suppress("DEPRECATION")
         super.onCallAudioStateChanged(audioState)
         CallStateRepository.onAudioStateChanged(audioState)
     }

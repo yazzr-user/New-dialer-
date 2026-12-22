@@ -1,12 +1,11 @@
 package com.sonic.dialer2.ui.editor
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +37,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,17 +52,28 @@ import com.sonic.dialer2.data.SurfaceMode
 import com.sonic.dialer2.ui.shared.SharedLayoutRenderer
 import com.sonic.dialer2.ui.theme.liquidGlassSurface
 import kotlinx.coroutines.delay
+import java.io.File
 
-/**
- * Native Jetpack Compose video-editor-style Customise Centre.
- * Directly edits the exact [DialerLayoutConfig] consumed by live calls and dialpad.
- */
+private fun copyWallpaperToInternalStorage(context: Context, uri: Uri, screenType: ScreenType): String? {
+    return runCatching {
+        val dir = File(context.filesDir, "wallpapers").apply { mkdirs() }
+        val dest = File(dir, "wp_${screenType.name.lowercase()}_${System.currentTimeMillis()}.jpg")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            dest.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        } ?: return null
+        Uri.fromFile(dest).toString()
+    }.getOrNull()
+}
+
 @Composable
 fun CustomiseCentreScreen(
     config: DialerLayoutConfig,
     onSaveAndApply: (DialerLayoutConfig) -> Unit,
     onResetDefault: () -> Unit
 ) {
+    val context = LocalContext.current
     var draft by remember(config) { mutableStateOf(config) }
     var past by remember { mutableStateOf(listOf<DialerLayoutConfig>()) }
     var future by remember { mutableStateOf(listOf<DialerLayoutConfig>()) }
@@ -81,9 +93,10 @@ fun CustomiseCentreScreen(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         if (uri != null) {
-            past = past + draft
+            val persistentUri = copyWallpaperToInternalStorage(context, uri, activeScreenType) ?: uri.toString()
+            past = (past + draft).takeLast(20)
             future = emptyList()
-            val updated = activeScreen.copy(wallpaperUri = uri.toString())
+            val updated = activeScreen.copy(wallpaperUri = persistentUri)
             draft = draft.copy(screens = draft.screens + (activeScreenType to updated))
         }
     }
@@ -109,7 +122,6 @@ fun CustomiseCentreScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Screen switcher chips
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(ScreenType.entries) { st ->
                 FilterChip(
@@ -124,7 +136,6 @@ fun CustomiseCentreScreen(
             }
         }
 
-        // Toolbar: Undo / Redo / Wallpaper / Apply
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -147,7 +158,7 @@ fun CustomiseCentreScreen(
                 enabled = future.isNotEmpty(),
                 onClick = {
                     val nxt = future.first()
-                    past = past + draft
+                    past = (past + draft).takeLast(20)
                     future = future.drop(1)
                     draft = nxt
                 }
@@ -168,12 +179,13 @@ fun CustomiseCentreScreen(
             }
         }
 
-        // Live Shared Renderer Editing Canvas (drag any element directly!)
+        val previewShape = RoundedCornerShape(24.dp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(9f / 16f)
-                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(24.dp))
+                .clip(previewShape)
+                .border(1.dp, Color(0x33FFFFFF), previewShape)
         ) {
             SharedLayoutRenderer(
                 screen = activeScreen,
@@ -188,6 +200,10 @@ fun CustomiseCentreScreen(
                 editorMode = true,
                 selectedElementId = selectedId,
                 onSelectElement = { selectedId = it },
+                onDragStart = {
+                    past = (past + draft).takeLast(20)
+                    future = emptyList()
+                },
                 onDragElement = { id, dx, dy ->
                     mutateElement(id) { el ->
                         el.copy(
@@ -199,7 +215,6 @@ fun CustomiseCentreScreen(
             )
         }
 
-        // Timeline & Playhead
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -219,7 +234,8 @@ fun CustomiseCentreScreen(
                 Spacer(Modifier.weight(1f))
                 if (selectedElement != null) {
                     OutlinedButton(onClick = {
-                        past = past + draft
+                        past = (past + draft).takeLast(20)
+                        future = emptyList()
                         val kf = KeyframeSpec(
                             id = "kf_${System.currentTimeMillis()}",
                             timeSec = playhead,
@@ -243,7 +259,6 @@ fun CustomiseCentreScreen(
             )
         }
 
-        // Contextual Element Inspector
         if (selectedElement != null) {
             Column(
                 modifier = Modifier

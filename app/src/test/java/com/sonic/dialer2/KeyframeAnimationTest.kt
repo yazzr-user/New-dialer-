@@ -1,5 +1,10 @@
-package com.sonic.dialer2.data
+package com.sonic.dialer2
 
+import com.sonic.dialer2.data.EasingKind
+import com.sonic.dialer2.data.ElementKind
+import com.sonic.dialer2.data.ElementSpec
+import com.sonic.dialer2.data.KeyframeEvaluator
+import com.sonic.dialer2.data.KeyframeSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

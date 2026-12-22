@@ -15,14 +15,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backspace
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CallEnd
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -49,6 +42,7 @@ import com.sonic.dialer2.data.KeyframeEvaluator
 import com.sonic.dialer2.data.ScreenLayoutSpec
 import com.sonic.dialer2.data.ShapeKind
 import com.sonic.dialer2.data.SurfaceMode
+import java.io.File
 import kotlin.math.roundToInt
 
 private const val LOGICAL_W = 360f
@@ -58,13 +52,6 @@ private fun parseHex(hex: String, fallback: Color = Color.White): Color {
     return runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 }
 
-/**
- * SINGLE SHARED RENDERER (Jetpack Compose)
- * Used identically by:
- *   1. Customise Centre interactive canvas
- *   2. Main Dialpad screen
- *   3. InCallActivity Incoming / Outgoing / Ongoing screens
- */
 @Composable
 fun SharedLayoutRenderer(
     screen: ScreenLayoutSpec,
@@ -86,14 +73,18 @@ fun SharedLayoutRenderer(
     editorMode: Boolean = false,
     selectedElementId: String? = null,
     onSelectElement: (String) -> Unit = {},
+    onDragStart: () -> Unit = {},
     onDragElement: (String, Float, Float) -> Unit = { _, _, _ -> }
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize().background(Color(0xFF05080F))) {
-        val scaleX = constraints.maxWidth / LOGICAL_W
-        val scaleY = constraints.maxHeight / LOGICAL_H
-        val unitScale = minOf(scaleX, scaleY).coerceAtLeast(0.5f)
+    val density = LocalDensity.current
 
-        // Wallpaper layer
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(Color(0xFF05080F))) {
+        val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val unitScale = minOf(maxW / LOGICAL_W, maxH / LOGICAL_H).coerceAtLeast(0.1f)
+        val originX = (maxW - LOGICAL_W * unitScale) / 2f
+        val originY = (maxH - LOGICAL_H * unitScale) / 2f
+
         when {
             screen.wallpaperUri == "res://alpine_dusk" -> {
                 Image(
@@ -111,7 +102,18 @@ fun SharedLayoutRenderer(
                     modifier = Modifier.fillMaxSize()
                 )
             }
-            screen.wallpaperUri.startsWith("content://") || screen.wallpaperUri.startsWith("file://") -> {
+            screen.wallpaperUri.startsWith("file://") -> {
+                val file = File(Uri.parse(screen.wallpaperUri).path.orEmpty())
+                if (file.exists()) {
+                    AsyncImage(
+                        model = file,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+            screen.wallpaperUri.startsWith("content://") -> {
                 AsyncImage(
                     model = Uri.parse(screen.wallpaperUri),
                     contentDescription = null,
@@ -121,7 +123,6 @@ fun SharedLayoutRenderer(
             }
         }
 
-        // Contrast scrim
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -134,20 +135,25 @@ fun SharedLayoutRenderer(
         val sorted = screen.elements.filter { it.visible }.sortedBy { it.zIndex }
         sorted.forEach { el ->
             val motion = KeyframeEvaluator.evaluate(el, timeSec, enabled = !lowPerformanceMode)
+            val pxX = originX + (el.x + motion.dx) * unitScale
+            val pxY = originY + (el.y + motion.dy) * unitScale
+            val pxW = (el.width * unitScale).coerceAtLeast(1f)
+            val pxH = (el.height * unitScale).coerceAtLeast(1f)
+
+            val dpW = with(density) { pxW.toDp() }
+            val dpH = with(density) { pxH.toDp() }
+            val dpCorner = with(density) { (el.cornerRadius * unitScale).toDp() }
+            val textScale = (unitScale / density.density).coerceIn(0.42f, 1.35f)
+
             val shape = when (el.shape) {
                 ShapeKind.CIRCLE -> CircleShape
                 ShapeKind.PILL -> RoundedCornerShape(999.dp)
                 ShapeKind.SQUARE -> RoundedCornerShape(0.dp)
-                ShapeKind.ROUNDED -> RoundedCornerShape((el.cornerRadius * unitScale).dp / 2.6f)
+                ShapeKind.ROUNDED -> RoundedCornerShape(dpCorner)
             }
             val selected = editorMode && selectedElementId == el.id
             val baseColor = parseHex(el.backgroundHex, Color(0x22FFFFFF))
             val textColor = parseHex(el.textHex, if (darkTheme) Color.White else Color(0xFF0F172A))
-
-            val pxX = (el.x + motion.dx) * scaleX
-            val pxY = (el.y + motion.dy) * scaleY
-            val dpW = (el.width * scaleX / 2.75f).dp
-            val dpH = (el.height * scaleY / 2.75f).dp
 
             val boxMod = Modifier
                 .offset { IntOffset(pxX.roundToInt(), pxY.roundToInt()) }
@@ -180,18 +186,21 @@ fun SharedLayoutRenderer(
                     if (editorMode) {
                         mod
                             .clickable { onSelectElement(el.id) }
-                            .pointerInput(el.id, el.locked) {
+                            .pointerInput(el.id, el.locked, unitScale) {
                                 if (!el.locked) {
                                     detectDragGestures(
-                                        onDragStart = { onSelectElement(el.id) },
+                                        onDragStart = {
+                                            onSelectElement(el.id)
+                                            onDragStart()
+                                        },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
-                                            onDragElement(el.id, dragAmount.x / scaleX, dragAmount.y / scaleY)
+                                            onDragElement(el.id, dragAmount.x / unitScale, dragAmount.y / unitScale)
                                         }
                                     )
                                 }
                             }
-                    } else {
+                    } else if (el.kind == ElementKind.DIAL_KEY || el.kind == ElementKind.BUTTON) {
                         mod.clickable {
                             when (el.kind) {
                                 ElementKind.DIAL_KEY -> if (el.dialValue.isNotEmpty()) onDialKey(el.dialValue)
@@ -199,6 +208,8 @@ fun SharedLayoutRenderer(
                                 else -> Unit
                             }
                         }
+                    } else {
+                        mod
                     }
                 }
 
@@ -206,6 +217,7 @@ fun SharedLayoutRenderer(
                 RenderElementContent(
                     el = el,
                     textColor = textColor,
+                    textScale = textScale,
                     dialedNumber = dialedNumber,
                     callerName = callerName,
                     phoneNumber = phoneNumber,
@@ -224,6 +236,7 @@ fun SharedLayoutRenderer(
 private fun RenderElementContent(
     el: ElementSpec,
     textColor: Color,
+    textScale: Float,
     dialedNumber: String,
     callerName: String,
     phoneNumber: String,
@@ -244,9 +257,13 @@ private fun RenderElementContent(
                 )
             } else {
                 Text(
-                    text = callerName.split(" ").mapNotNull { it.firstOrNull()?.uppercaseChar() }.take(2).joinToString("").ifEmpty { "CL" },
+                    text = callerName.split(" ")
+                        .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                        .take(2)
+                        .joinToString("")
+                        .ifEmpty { "CL" },
                     color = Color.White,
-                    fontSize = 30.sp,
+                    fontSize = (30f * textScale).sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -255,7 +272,7 @@ private fun RenderElementContent(
             Text(
                 text = dialedNumber.ifEmpty { "Enter number" },
                 color = if (dialedNumber.isEmpty()) textColor.copy(alpha = 0.45f) else textColor,
-                fontSize = if (dialedNumber.length > 11) 20.sp else 28.sp,
+                fontSize = ((if (dialedNumber.length > 11) 20f else 28f) * textScale).sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -264,16 +281,25 @@ private fun RenderElementContent(
         }
         ElementKind.DIAL_KEY -> {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text(el.text, color = textColor, fontSize = el.fontSizeSp.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    el.text,
+                    color = textColor,
+                    fontSize = (el.fontSizeSp * textScale).sp,
+                    fontWeight = FontWeight.Medium
+                )
                 if (el.subText.isNotEmpty()) {
-                    Text(el.subText, color = textColor.copy(alpha = 0.65f), fontSize = 10.sp)
+                    Text(
+                        el.subText,
+                        color = textColor.copy(alpha = 0.65f),
+                        fontSize = (10f * textScale).sp
+                    )
                 }
             }
         }
         ElementKind.NAME -> Text(
             text = callerName.ifEmpty { el.text.ifEmpty { "Caller" } },
             color = textColor,
-            fontSize = if (callerName.length > 20) 20.sp else el.fontSizeSp.sp,
+            fontSize = ((if (callerName.length > 20) 20f else el.fontSizeSp) * textScale).sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -282,29 +308,43 @@ private fun RenderElementContent(
         ElementKind.NUMBER -> Text(
             text = phoneNumber.ifEmpty { el.text },
             color = textColor.copy(alpha = 0.8f),
-            fontSize = el.fontSizeSp.sp,
+            fontSize = (el.fontSizeSp * textScale).sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         ElementKind.STATUS -> Text(
             text = statusText.ifEmpty { el.text },
             color = textColor.copy(alpha = 0.85f),
-            fontSize = el.fontSizeSp.sp,
+            fontSize = (el.fontSizeSp * textScale).sp,
             maxLines = 1
         )
-        ElementKind.DURATION -> Text(durationText, color = textColor, fontSize = el.fontSizeSp.sp, fontWeight = FontWeight.Medium)
+        ElementKind.DURATION -> Text(
+            durationText,
+            color = textColor,
+            fontSize = (el.fontSizeSp * textScale).sp,
+            fontWeight = FontWeight.Medium
+        )
         ElementKind.BUTTON -> {
-            val tint = if ((el.id == "mute_btn" && isMuted) || (el.id == "speaker_btn" && isSpeakerOn)) Color(0xFF38BDF8) else textColor
-            val icon = when (el.iconKey) {
-                "phone" -> Icons.Filled.Call
-                "phone_off" -> Icons.Filled.CallEnd
-                "mute" -> if (isMuted) Icons.Filled.MicOff else Icons.Filled.Mic
-                "speaker" -> Icons.Filled.VolumeUp
-                "hold" -> Icons.Filled.Pause
-                "delete" -> Icons.Filled.Backspace
-                else -> Icons.Filled.Call
+            val tint = if ((el.id == "mute_btn" && isMuted) || (el.id == "speaker_btn" && isSpeakerOn)) {
+                Color(0xFF38BDF8)
+            } else {
+                textColor
             }
-            Icon(imageVector = icon, contentDescription = el.label, tint = tint, modifier = Modifier.size(26.dp))
+            val iconRes = when (el.iconKey) {
+                "phone" -> R.drawable.ic_call
+                "phone_off" -> R.drawable.ic_call_end
+                "mute" -> if (isMuted) R.drawable.ic_mic_off else R.drawable.ic_mic
+                "speaker" -> R.drawable.ic_volume_up
+                "hold" -> R.drawable.ic_pause
+                "delete" -> R.drawable.ic_backspace
+                else -> R.drawable.ic_call
+            }
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = el.label,
+                tint = tint,
+                modifier = Modifier.size((26f * textScale).coerceAtLeast(12f).dp)
+            )
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -18,11 +19,6 @@ import com.sonic.dialer2.ui.shared.SharedLayoutRenderer
 import com.sonic.dialer2.ui.theme.Dialer2Theme
 import kotlinx.coroutines.delay
 
-/**
- * Full-screen native call UI rendered from the EXACT same saved [DialerLayoutConfig]
- * and [SharedLayoutRenderer] edited inside Customise Centre.
- * Respects system ringtone and vibration managed by Android Telecom.
- */
 class InCallActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
@@ -68,6 +64,24 @@ class InCallActivity : ComponentActivity() {
                     else -> ScreenType.ONGOING
                 }
                 val screen = config.screens[screenType] ?: return@Dialer2Theme
+                var animTime by remember(screenType, config.lowPerformanceMode) {
+                    mutableFloatStateOf(if (config.lowPerformanceMode) screen.durationSec else 0f)
+                }
+
+                LaunchedEffect(screenType, config.lowPerformanceMode, screen.durationSec) {
+                    if (config.lowPerformanceMode) {
+                        animTime = screen.durationSec
+                    } else {
+                        animTime = 0f
+                        val startNanos = System.nanoTime()
+                        while (animTime < screen.durationSec) {
+                            animTime = ((System.nanoTime() - startNanos) / 1_000_000_000f)
+                                .coerceAtMost(screen.durationSec)
+                            delay(16L)
+                        }
+                    }
+                }
+
                 val mm = elapsedSec / 60L
                 val ss = elapsedSec % 60L
                 val status = when (activeCall.state) {
@@ -79,7 +93,7 @@ class InCallActivity : ComponentActivity() {
 
                 SharedLayoutRenderer(
                     screen = screen,
-                    timeSec = screen.durationSec,
+                    timeSec = animTime,
                     darkTheme = config.darkTheme,
                     lowPerformanceMode = config.lowPerformanceMode,
                     callerName = activeCall.displayName,

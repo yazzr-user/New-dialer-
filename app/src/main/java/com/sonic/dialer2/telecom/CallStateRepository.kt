@@ -1,5 +1,6 @@
 package com.sonic.dialer2.telecom
 
+import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
@@ -30,6 +31,15 @@ object CallStateRepository {
 
     private val _primaryCall = MutableStateFlow<ActiveCallSnapshot?>(null)
     val primaryCall: StateFlow<ActiveCallSnapshot?> = _primaryCall.asStateFlow()
+
+    fun getCallStateCompat(call: Call): Int {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            call.details?.state ?: Call.STATE_DISCONNECTED
+        } else {
+            @Suppress("DEPRECATION")
+            call.state
+        }
+    }
 
     fun attachService(service: InCallService) {
         boundService = service
@@ -62,10 +72,11 @@ object CallStateRepository {
     fun activeCallsCount(): Int = trackedCalls.size
 
     private fun pickPrimaryCall(): Call? {
-        return trackedCalls.firstOrNull { it.details?.state == Call.STATE_RINGING }
-            ?: trackedCalls.firstOrNull { it.details?.state == Call.STATE_ACTIVE }
+        return trackedCalls.firstOrNull { getCallStateCompat(it) == Call.STATE_RINGING }
+            ?: trackedCalls.firstOrNull { getCallStateCompat(it) == Call.STATE_ACTIVE }
             ?: trackedCalls.firstOrNull {
-                it.details?.state == Call.STATE_DIALING || it.details?.state == Call.STATE_CONNECTING
+                val st = getCallStateCompat(it)
+                st == Call.STATE_DIALING || st == Call.STATE_CONNECTING
             }
             ?: trackedCalls.firstOrNull()
     }
@@ -77,6 +88,7 @@ object CallStateRepository {
             return
         }
         val details = primary.details
+        @Suppress("DEPRECATION")
         val audio = boundService?.callAudioState
         val route = audio?.route ?: CallAudioState.ROUTE_EARPIECE
         val number = details?.handle?.schemeSpecificPart.orEmpty()
@@ -86,10 +98,10 @@ object CallStateRepository {
         _primaryCall.value = ActiveCallSnapshot(
             number = number,
             displayName = callerDisplay,
-            state = details?.state ?: Call.STATE_DISCONNECTED,
+            state = getCallStateCompat(primary),
             connectTimeMillis = details?.connectTimeMillis ?: 0L,
             simLabel = accountLabel,
-            hasHoldingCall = trackedCalls.any { it != primary && it.details?.state == Call.STATE_HOLDING },
+            hasHoldingCall = trackedCalls.any { it != primary && getCallStateCompat(it) == Call.STATE_HOLDING },
             isMuted = audio?.isMuted ?: false,
             isSpeakerOn = (route and CallAudioState.ROUTE_SPEAKER) != 0,
             isBluetoothOn = (route and CallAudioState.ROUTE_BLUETOOTH) != 0
@@ -110,30 +122,35 @@ object CallStateRepository {
 
     fun toggleHold() {
         val call = pickPrimaryCall() ?: return
-        if (call.details?.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+        if (getCallStateCompat(call) == Call.STATE_HOLDING) call.unhold() else call.hold()
     }
 
     fun swapCalls() {
-        val held = trackedCalls.firstOrNull { it.details?.state == Call.STATE_HOLDING }
+        val held = trackedCalls.firstOrNull { getCallStateCompat(it) == Call.STATE_HOLDING }
         held?.unhold()
     }
 
     fun toggleMute() {
+        @Suppress("DEPRECATION")
         val audio = boundService?.callAudioState ?: return
         boundService?.setMuted(!audio.isMuted)
     }
 
     fun toggleSpeaker() {
+        @Suppress("DEPRECATION")
         val audio = boundService?.callAudioState ?: return
         val onSpeaker = (audio.route and CallAudioState.ROUTE_SPEAKER) != 0
+        @Suppress("DEPRECATION")
         boundService?.setAudioRoute(
             if (onSpeaker) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_SPEAKER
         )
     }
 
     fun toggleBluetooth() {
+        @Suppress("DEPRECATION")
         val audio = boundService?.callAudioState ?: return
         val onBt = (audio.route and CallAudioState.ROUTE_BLUETOOTH) != 0
+        @Suppress("DEPRECATION")
         boundService?.setAudioRoute(
             if (onBt) CallAudioState.ROUTE_WIRED_OR_EARPIECE else CallAudioState.ROUTE_BLUETOOTH
         )

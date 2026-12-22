@@ -1,12 +1,12 @@
 package com.sonic.dialer2
 
+import android.content.Intent
 import android.os.Bundle
 import android.provider.CallLog
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,17 +17,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Contacts
-import androidx.compose.material.icons.filled.Dialpad
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.SimCard
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
@@ -37,7 +31,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -49,14 +43,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.sonic.dialer2.data.CallLogRepository
 import com.sonic.dialer2.data.ContactsRepository
 import com.sonic.dialer2.data.DeviceCallLogEntry
 import com.sonic.dialer2.data.DeviceContact
 import com.sonic.dialer2.data.ScreenType
+import com.sonic.dialer2.notifications.CallActionReceiver
 import com.sonic.dialer2.telecom.CallEntryPoint
 import com.sonic.dialer2.telecom.CallRouteResult
 import com.sonic.dialer2.telecom.DialerRoleManager
@@ -69,8 +68,13 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    private val incomingCallbackNumber = mutableStateOf<String?>(null)
+    private val incomingTelNumber = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
+
         val app = application as DialerApplication
         val contactsRepo = ContactsRepository(this)
         val callLogRepo = CallLogRepository(this)
@@ -80,6 +84,7 @@ class MainActivity : ComponentActivity() {
             val policy by app.simRouter.policy.collectAsState()
             val snackbarHostState = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
+            val lifecycleOwner = LocalLifecycleOwner.current
 
             var selectedTab by remember { mutableIntStateOf(0) }
             var dialed by remember { mutableStateOf("") }
@@ -103,16 +108,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(Unit) {
-                val missing = DialerRoleManager.missingPermissions(this@MainActivity)
-                if (missing.isNotEmpty()) {
-                    permLauncher.launch(missing.toTypedArray())
-                } else {
-                    contacts = contactsRepo.loadContacts()
-                    recents = callLogRepo.loadRecentCalls()
-                }
-            }
-
             fun initiateCall(number: String, entryPoint: CallEntryPoint, incomingSlot: Int? = null) {
                 when (val result = app.simRouter.placeCall(number, entryPoint, incomingSimSlotIgnored = incomingSlot)) {
                     is CallRouteResult.Routed -> {
@@ -125,6 +120,49 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            DisposableEffect(lifecycleOwner) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        isDefaultDialer = DialerRoleManager.isDefaultDialer(this@MainActivity)
+                        scope.launch {
+                            contacts = contactsRepo.loadContacts()
+                            recents = callLogRepo.loadRecentCalls()
+                        }
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            LaunchedEffect(Unit) {
+                val missing = DialerRoleManager.missingPermissions(this@MainActivity)
+                if (missing.isNotEmpty()) {
+                    permLauncher.launch(missing.toTypedArray())
+                } else {
+                    contacts = contactsRepo.loadContacts()
+                    recents = callLogRepo.loadRecentCalls()
+                }
+            }
+
+            val telNumber = incomingTelNumber.value
+            LaunchedEffect(telNumber) {
+                if (!telNumber.isNullOrBlank()) {
+                    dialed = telNumber
+                    selectedTab = 0
+                    incomingTelNumber.value = null
+                }
+            }
+
+            val cbNumber = incomingCallbackNumber.value
+            LaunchedEffect(cbNumber) {
+                if (!cbNumber.isNullOrBlank()) {
+                    selectedTab = 0
+                    dialed = cbNumber
+                    incomingCallbackNumber.value = null
+                    initiateCall(cbNumber, CallEntryPoint.NOTIFICATION_ACTION)
+                }
+            }
+
             Dialer2Theme(darkTheme = config.darkTheme) {
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -134,31 +172,31 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = selectedTab == 0,
                                 onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Filled.Dialpad, null) },
+                                icon = { Icon(painterResource(R.drawable.ic_dialpad), null) },
                                 label = { Text("Dialer") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 1,
                                 onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Filled.History, null) },
+                                icon = { Icon(painterResource(R.drawable.ic_history), null) },
                                 label = { Text("Recents") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 2,
                                 onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Filled.Contacts, null) },
+                                icon = { Icon(painterResource(R.drawable.ic_contacts), null) },
                                 label = { Text("Contacts") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 3,
                                 onClick = { selectedTab = 3 },
-                                icon = { Icon(Icons.Filled.Tune, null) },
+                                icon = { Icon(painterResource(R.drawable.ic_tune), null) },
                                 label = { Text("Customise") }
                             )
                             NavigationBarItem(
                                 selected = selectedTab == 4,
                                 onClick = { selectedTab = 4 },
-                                icon = { Icon(Icons.Filled.SimCard, null) },
+                                icon = { Icon(painterResource(R.drawable.ic_sim), null) },
                                 label = { Text("SIM") }
                             )
                         }
@@ -184,35 +222,47 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             1 -> {
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize().padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(recents) { entry ->
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .liquidGlassSurface(18.dp, config.darkTheme, config.lowPerformanceMode)
-                                                .clickable {
-                                                    val ep = if (entry.type == CallLog.Calls.MISSED_TYPE) {
-                                                        CallEntryPoint.MISSED_CALLBACK
-                                                    } else {
-                                                        CallEntryPoint.RECENTS
+                                Column(Modifier.fillMaxSize().padding(14.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("Recent Calls", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                        IconButton(onClick = { scope.launch { recents = callLogRepo.loadRecentCalls() } }) {
+                                            Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Refresh recents", tint = Color.White)
+                                        }
+                                    }
+                                    if (recents.isEmpty()) {
+                                        Text("No recent calls or call log permission not granted.", color = Color.LightGray, fontSize = 13.sp)
+                                    } else {
+                                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(recents, key = { it.id }) { entry ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .liquidGlassSurface(18.dp, config.darkTheme, config.lowPerformanceMode)
+                                                        .clickable {
+                                                            val ep = if (entry.type == CallLog.Calls.MISSED_TYPE) {
+                                                                CallEntryPoint.MISSED_CALLBACK
+                                                            } else {
+                                                                CallEntryPoint.RECENTS
+                                                            }
+                                                            initiateCall(entry.number, ep)
+                                                        }
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(
+                                                            entry.name,
+                                                            color = if (entry.type == CallLog.Calls.MISSED_TYPE) Color(0xFFF87171) else Color.White,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                        Text(entry.number, color = Color.LightGray, fontSize = 12.sp)
                                                     }
-                                                    initiateCall(entry.number, ep)
+                                                    Icon(painterResource(R.drawable.ic_call), contentDescription = "Call back", tint = Color(0xFF4ADE80))
                                                 }
-                                                .padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(
-                                                    entry.name,
-                                                    color = if (entry.type == CallLog.Calls.MISSED_TYPE) Color(0xFFF87171) else Color.White,
-                                                    fontWeight = FontWeight.SemiBold
-                                                )
-                                                Text(entry.number, color = Color.LightGray, fontSize = 12.sp)
                                             }
-                                            Icon(Icons.Filled.Call, contentDescription = "Call back", tint = Color(0xFF4ADE80))
                                         }
                                     }
                                 }
@@ -223,27 +273,39 @@ class MainActivity : ComponentActivity() {
                                     search.isBlank() || it.name.contains(search, true) || it.number.contains(search)
                                 }
                                 Column(Modifier.fillMaxSize().padding(14.dp)) {
-                                    OutlinedTextField(
-                                        value = search,
-                                        onValueChange = { search = it },
-                                        label = { Text("Search contacts") },
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)
-                                    )
-                                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(filtered) { c ->
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .liquidGlassSurface(18.dp, config.darkTheme, config.lowPerformanceMode)
-                                                    .clickable { initiateCall(c.number, CallEntryPoint.CONTACTS) }
-                                                    .padding(14.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(c.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                                    Text(c.number, color = Color.LightGray, fontSize = 12.sp)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = search,
+                                            onValueChange = { search = it },
+                                            label = { Text("Search contacts") },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(onClick = { scope.launch { contacts = contactsRepo.loadContacts() } }) {
+                                            Icon(painterResource(R.drawable.ic_refresh), contentDescription = "Refresh contacts", tint = Color.White)
+                                        }
+                                    }
+                                    if (filtered.isEmpty()) {
+                                        Text("No contacts found or contacts permission not granted.", color = Color.LightGray, fontSize = 13.sp)
+                                    } else {
+                                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(filtered, key = { "${it.id}_${it.number}" }) { c ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .liquidGlassSurface(18.dp, config.darkTheme, config.lowPerformanceMode)
+                                                        .clickable { initiateCall(c.number, CallEntryPoint.CONTACTS) }
+                                                        .padding(14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(c.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                        Text(c.number, color = Color.LightGray, fontSize = 12.sp)
+                                                    }
+                                                    Icon(painterResource(R.drawable.ic_call), contentDescription = "Call", tint = Color(0xFF4ADE80))
                                                 }
-                                                Icon(Icons.Filled.Call, contentDescription = "Call", tint = Color(0xFF4ADE80))
                                             }
                                         }
                                     }
@@ -315,7 +377,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Safe Ask-Every-Time SIM Picker Dialog
                 pendingSelection?.let { prompt ->
                     AlertDialog(
                         onDismissRequest = { pendingSelection = null },
@@ -342,6 +403,25 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val cb = intent.getStringExtra(CallActionReceiver.EXTRA_NUMBER)
+        if (!cb.isNullOrBlank()) {
+            incomingCallbackNumber.value = cb
+            return
+        }
+        val data = intent.data
+        if (data?.scheme == "tel" && !data.schemeSpecificPart.isNullOrBlank()) {
+            incomingTelNumber.value = data.schemeSpecificPart
         }
     }
 }
