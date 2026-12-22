@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">Dialer 2.0</string>
+    <string name="channel_incoming_name">Incoming calls</string>
+    <string name="channel_incoming_desc">Full-screen and high-priority incoming call alerts</string>
+    <string name="channel_ongoing_name">Active calls</string>
+    <string name="channel_ongoing_desc">Ongoing call controls and duration</string>
+    <string name="channel_missed_name">Missed calls</string>
+    <string name="channel_missed_desc">Missed call notifications with central SIM callback</string>
+    <string name="action_answer">Answer</string>
+    <string name="action_decline">Decline</string>
+    <string name="action_hangup">End call</string>
+    <string name="action_callback">Call back</string>
+</resources>

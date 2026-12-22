@@ -1,0 +1,7 @@
+<resources>
+    <color name="obsidian_bg">#03050A</color>
+    <color name="accent_sky">#3898FF</color>
+    <color name="call_accept">#16A34A</color>
+    <color name="call_decline">#DC2626</color>
+    <color name="launcher_bg">#071120</color>
+</resources>
