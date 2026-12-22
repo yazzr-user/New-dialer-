@@ -216,22 +216,22 @@ object DefaultLayouts {
             durationSec = 2.2f,
             background = BackgroundSpec(kind = BackgroundKind.IMAGE, imageUri = "res://alpine_dusk", scrimAlpha = 0.46f),
             elements = listOf(
-                ElementSpec(id = "status", label = "Status", kind = ElementKind.STATUS, x = 40f, y = 78f, width = 280f, height = 32f, zIndex = 5, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 14f, text = "Incoming call", animation = AnimationSlotSpec("fade", 0.5f)),
+                ElementSpec(id = "status", label = "Status", kind = ElementKind.STATUS, x = 40f, y = 78f, width = 280f, height = 32f, zIndex = 5, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 14f, text = "Incoming call", animation = AnimationSlotSpec(presetId = "fade", durationSec = 0.5f)),
                 ElementSpec(
                     id = "caller_photo", label = "Caller Photo", kind = ElementKind.PHOTO,
                     x = 100f, y = 138f, width = 160f, height = 160f, zIndex = 10, isProtected = true,
                     borderWidthDp = 2f, borderColorHex = "#66FFFFFF",
-                    animation = AnimationSlotSpec("breathing", 2.2f, repeatCount = -1),
+                    animation = AnimationSlotSpec(presetId = "breathing", durationSec = 2.2f, repeatCount = -1),
                     keyframes = listOf(
                         KeyframeSpec("ph0", 0f, scale = 0.85f, opacity = 0f, easing = EasingKind.SPRING),
                         KeyframeSpec("ph1", 0.5f, scale = 1f, opacity = 1f, easing = EasingKind.SPRING)
                     )
                 ),
-                ElementSpec(id = "caller_name", label = "Caller Name", kind = ElementKind.NAME, x = 24f, y = 320f, width = 312f, height = 60f, zIndex = 12, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 28f, font = FontStyleSpec(weight = 700), animation = AnimationSlotSpec("rise_spin", 0.75f)),
+                ElementSpec(id = "caller_name", label = "Caller Name", kind = ElementKind.NAME, x = 24f, y = 320f, width = 312f, height = 60f, zIndex = 12, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 28f, font = FontStyleSpec(weight = 700), animation = AnimationSlotSpec(presetId = "rise_spin", durationSec = 0.75f)),
                 ElementSpec(id = "phone_number", label = "Phone Number", kind = ElementKind.NUMBER, x = 36f, y = 384f, width = 288f, height = 34f, zIndex = 13, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 15f),
                 ElementSpec(id = "sim_badge", label = "SIM Badge", kind = ElementKind.SIM_BADGE, x = 122f, y = 428f, width = 116f, height = 30f, zIndex = 14, shape = ShapeKind.PILL, surfaceMode = SurfaceMode.FROSTED, backgroundHex = "#24FFFFFF", fontSizeSp = 11f, text = "SIM"),
-                ElementSpec(id = "decline_btn", label = "Decline", kind = ElementKind.BUTTON, x = 52f, y = 626f, width = 78f, height = 78f, zIndex = 20, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#DC2626", borderWidthDp = 0f, text = "Decline", iconKey = "phone_off", iconSizeDp = 30f, animation = AnimationSlotSpec("pulse", 1.5f, repeatCount = -1)),
-                ElementSpec(id = "accept_btn", label = "Accept", kind = ElementKind.BUTTON, x = 230f, y = 626f, width = 78f, height = 78f, zIndex = 22, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#16A34A", borderWidthDp = 0f, text = "Accept", iconKey = "phone", iconSizeDp = 30f, animation = AnimationSlotSpec("bounce_2", 1.4f, repeatCount = -1))
+                ElementSpec(id = "decline_btn", label = "Decline", kind = ElementKind.BUTTON, x = 52f, y = 626f, width = 78f, height = 78f, zIndex = 20, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#DC2626", borderWidthDp = 0f, text = "Decline", iconKey = "phone_off", iconSizeDp = 30f, animation = AnimationSlotSpec(presetId = "pulse", durationSec = 1.5f, repeatCount = -1)),
+                ElementSpec(id = "accept_btn", label = "Accept", kind = ElementKind.BUTTON, x = 230f, y = 626f, width = 78f, height = 78f, zIndex = 22, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#16A34A", borderWidthDp = 0f, text = "Accept", iconKey = "phone", iconSizeDp = 30f, animation = AnimationSlotSpec(presetId = "bounce_2", durationSec = 1.4f, repeatCount = -1))
             )
         )
 
@@ -241,7 +241,7 @@ object DefaultLayouts {
             durationSec = 2.0f,
             background = BackgroundSpec(kind = BackgroundKind.IMAGE, imageUri = "res://alpine_dusk", scrimAlpha = 0.50f),
             elements = listOf(
-                ElementSpec(id = "out_status", label = "Calling Status", kind = ElementKind.STATUS, x = 40f, y = 84f, width = 280f, height = 30f, zIndex = 5, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 14f, text = "Calling...", animation = AnimationSlotSpec("breathing", 1.6f, repeatCount = -1)),
+                ElementSpec(id = "out_status", label = "Calling Status", kind = ElementKind.STATUS, x = 40f, y = 84f, width = 280f, height = 30f, zIndex = 5, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 14f, text = "Calling...", animation = AnimationSlotSpec(presetId = "breathing", durationSec = 1.6f, repeatCount = -1)),
                 ElementSpec(id = "out_photo", label = "Contact Photo", kind = ElementKind.PHOTO, x = 110f, y = 148f, width = 140f, height = 140f, zIndex = 10, isProtected = true),
                 ElementSpec(id = "out_name", label = "Caller Name", kind = ElementKind.NAME, x = 24f, y = 318f, width = 312f, height = 52f, zIndex = 11, isProtected = true, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 26f, font = FontStyleSpec(weight = 700)),
                 ElementSpec(id = "out_number", label = "Phone Number", kind = ElementKind.NUMBER, x = 36f, y = 374f, width = 288f, height = 30f, zIndex = 12, surfaceMode = SurfaceMode.SOLID, backgroundHex = "#00000000", borderWidthDp = 0f, fontSizeSp = 14f),
