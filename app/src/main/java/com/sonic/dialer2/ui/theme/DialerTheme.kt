@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.sonic.dialer2.data.GlobalThemePalette
+import com.sonic.dialer2.data.PerformanceProfile
 
 object DialerColors {
     val Obsidian = Color(0xFF03050A)
@@ -21,54 +23,73 @@ object DialerColors {
     val CallRed = Color(0xFFDC2626)
 }
 
-private val DarkColors = darkColorScheme(
-    primary = DialerColors.GlassTint,
-    background = DialerColors.Obsidian,
-    surface = Color(0xFF0E1420),
-    onPrimary = Color.White,
-    onBackground = Color(0xFFF3F6FC),
-    onSurface = Color(0xFFF3F6FC)
-)
-
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0F62C5),
-    background = Color(0xFFEEF2F7),
-    surface = Color(0xFFF8FAFC),
-    onPrimary = Color.White,
-    onBackground = Color(0xFF0D1420),
-    onSurface = Color(0xFF0D1420)
-)
+fun parseHexColor(hex: String?, fallback: Color = Color.White): Color {
+    if (hex.isNullOrBlank()) return fallback
+    return runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrDefault(fallback)
+}
 
 @Composable
-fun Dialer2Theme(darkTheme: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content
-    )
+fun Dialer2Theme(
+    darkTheme: Boolean,
+    palette: GlobalThemePalette = GlobalThemePalette(),
+    content: @Composable () -> Unit
+) {
+    val primary = parseHexColor(palette.accentHex, DialerColors.GlassTint)
+    val bg = parseHexColor(palette.backgroundHex, if (darkTheme) DialerColors.Obsidian else Color(0xFFEEF2F7))
+    val surface = parseHexColor(palette.surfaceHex, if (darkTheme) Color(0xFF0E1420) else Color(0xFFF8FAFC))
+    val onBg = parseHexColor(palette.textPrimaryHex, if (darkTheme) Color(0xFFF3F6FC) else Color(0xFF0D1420))
+
+    val colors = if (darkTheme) {
+        darkColorScheme(
+            primary = primary,
+            background = bg,
+            surface = surface,
+            onPrimary = Color.White,
+            onBackground = onBg,
+            onSurface = onBg
+        )
+    } else {
+        lightColorScheme(
+            primary = primary,
+            background = bg,
+            surface = surface,
+            onPrimary = Color.White,
+            onBackground = onBg,
+            onSurface = onBg
+        )
+    }
+    MaterialTheme(colorScheme = colors, content = content)
 }
 
 /**
- * Native Liquid Glass modifier tuned for Realme 8 5G (RMX3241 · 4 GB RAM).
- * Avoids continuous full-screen RenderEffect blur loops in low-performance mode.
+ * Unified Liquid Glass modifier tuned for Realme 8 5G (RMX3241 · 4 GB RAM).
+ * Scales visual fidelity cleanly across STANDARD / BALANCED / LOW_RAM profiles.
  */
 fun Modifier.liquidGlassSurface(
     cornerRadius: Dp = 20.dp,
     darkTheme: Boolean = true,
-    lowPerformanceMode: Boolean = false
+    lowPerformanceMode: Boolean = false,
+    profile: PerformanceProfile = if (lowPerformanceMode) PerformanceProfile.LOW_RAM else PerformanceProfile.BALANCED,
+    accentRim: Color? = null
 ): Modifier {
     val shape = RoundedCornerShape(cornerRadius)
+    val isLow = lowPerformanceMode || profile == PerformanceProfile.LOW_RAM
     val bgBrush = when {
-        lowPerformanceMode && darkTheme -> Brush.verticalGradient(listOf(Color(0xE6101622), Color(0xEE0A0F18)))
-        lowPerformanceMode && !darkTheme -> Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0xF0F1F5F9)))
-        darkTheme -> Brush.linearGradient(listOf(Color(0x2BFFFFFF), Color(0x10FFFFFF), Color(0x1682B4FF)))
-        else -> Brush.linearGradient(listOf(Color(0xCCFFFFFF), Color(0x99F1F5FB)))
+        isLow && darkTheme -> Brush.verticalGradient(listOf(Color(0xE6101622), Color(0xEE0A0F18)))
+        isLow && !darkTheme -> Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0xF0F1F5F9)))
+        darkTheme -> Brush.linearGradient(listOf(Color(0x2EFFFFFF), Color(0x10FFFFFF), Color(0x1A82B4FF)))
+        else -> Brush.linearGradient(listOf(Color(0xD8FFFFFF), Color(0xA6F1F5FB)))
     }
-    val rimBrush = Brush.linearGradient(
-        if (darkTheme) listOf(Color(0x45FFFFFF), Color(0x14FFFFFF), Color(0x2282B4FF))
-        else listOf(Color(0xDDFFFFFF), Color(0x330F172A))
-    )
+    val rimBrush = if (accentRim != null) {
+        Brush.linearGradient(listOf(accentRim.copy(alpha = 0.85f), accentRim.copy(alpha = 0.25f)))
+    } else {
+        Brush.linearGradient(
+            if (darkTheme) listOf(Color(0x4DFFFFFF), Color(0x14FFFFFF), Color(0x2882B4FF))
+            else listOf(Color(0xE6FFFFFF), Color(0x330F172A))
+        )
+    }
     return this
         .clip(shape)
         .background(bgBrush, shape)
-        .border(1.dp, rimBrush, shape)
+        .border(if (isLow) 0.75.dp else 1.dp, rimBrush, shape)
 }
