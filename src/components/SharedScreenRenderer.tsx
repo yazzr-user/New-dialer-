@@ -86,16 +86,16 @@ function buildSurfaceStyle(
       ? baseBg
       : isLiquid
       ? themeMode === 'light'
-        ? `linear-gradient(145deg, rgba(255,255,255,0.72), ${el.backgroundColor})`
-        : `linear-gradient(145deg, rgba(255,255,255,0.22), ${el.backgroundColor})`
+        ? `linear-gradient(148deg, rgba(255,255,255,0.82) 0%, ${el.backgroundColor} 58%, rgba(226,238,252,0.52) 100%)`
+        : `linear-gradient(148deg, rgba(255,255,255,0.24) 0%, ${el.backgroundColor} 56%, rgba(120,170,255,0.08) 100%)`
       : baseBg,
-    backdropFilter: isLiquid ? 'blur(20px) saturate(165%)' : 'blur(14px) saturate(130%)',
-    WebkitBackdropFilter: isLiquid ? 'blur(20px) saturate(165%)' : 'blur(14px) saturate(130%)',
+    backdropFilter: isLiquid ? 'blur(22px) saturate(175%)' : 'blur(14px) saturate(135%)',
+    WebkitBackdropFilter: isLiquid ? 'blur(22px) saturate(175%)' : 'blur(14px) saturate(135%)',
     boxShadow: isLiquid
       ? themeMode === 'light'
-        ? 'inset 0 1px 0 rgba(255,255,255,0.92), inset 0 -1px 0 rgba(15,23,42,0.06), 0 8px 24px rgba(15,23,42,0.12)'
-        : 'inset 0 1px 0 rgba(255,255,255,0.34), inset -1px 0 0 rgba(148,197,255,0.14), inset 0 -1px 0 rgba(255,255,255,0.08), 0 10px 26px rgba(0,0,0,0.28)'
-      : '0 4px 14px rgba(0,0,0,0.16)',
+        ? 'inset 0 1px 0 rgba(255,255,255,0.96), inset 1px 0 0 rgba(255,255,255,0.6), inset 0 -1px 0 rgba(15,23,42,0.08), 0 10px 26px rgba(15,23,42,0.12)'
+        : 'inset 0 1px 0 rgba(255,255,255,0.42), inset 1px 0 0 rgba(255,255,255,0.16), inset -1px 0 0 rgba(130,185,255,0.16), inset 0 -1px 0 rgba(255,255,255,0.06), 0 12px 30px rgba(0,0,0,0.34)'
+      : '0 4px 14px rgba(0,0,0,0.18)',
   };
 }
 

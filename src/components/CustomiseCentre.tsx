@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   EyeOff,
+  Film,
   Layers,
   Lock,
   Magnet,
@@ -21,6 +22,7 @@ import {
   Undo2,
   Unlock,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -40,6 +42,7 @@ import {
 import { createDefaultConfig, createLightPresetConfig, WALLPAPERS } from '../data/defaults';
 import { LOGICAL_HEIGHT, LOGICAL_WIDTH, SharedScreenRenderer } from './SharedScreenRenderer';
 import { downloadJsonFile } from '../engine/androidExport';
+import { GlassButton, GlassSegmentedControl, GlassSlider, LiquidGlassSurface } from './GlassUI';
 
 interface CustomiseCentreProps {
   config: DialerConfig;
@@ -76,13 +79,11 @@ const ICON_OPTIONS: IconChoice[] = [
 ];
 
 const EASING_OPTIONS: EasingType[] = ['linear', 'ease-out', 'ease-in-out', 'spring'];
-
 const SHAPE_OPTIONS: ShapeType[] = ['circle', 'rounded', 'pill', 'square'];
-
 const SURFACE_OPTIONS: Array<{ value: SurfaceMode; label: string }> = [
   { value: 'solid', label: 'Solid' },
   { value: 'frosted', label: 'Frosted' },
-  { value: 'liquid_glass', label: 'Liquid Glass' },
+  { value: 'liquid_glass', label: 'Liquid' },
 ];
 
 export function CustomiseCentre({
@@ -94,15 +95,15 @@ export function CustomiseCentre({
   onDeletePreset,
   onTestScreen,
 }: CustomiseCentreProps) {
-  // Working draft state (with full undo/redo stack!)
   const [draft, setDraft] = useState<DialerConfig>(() => structuredClone(config));
   const [past, setPast] = useState<DialerConfig[]>([]);
   const [future, setFuture] = useState<DialerConfig[]>([]);
   const [activeScreenId, setActiveScreenId] = useState<ScreenId>('incoming');
   const [selectedId, setSelectedId] = useState<string | null>('caller_photo');
   const [inspectorTab, setInspectorTab] = useState<'element' | 'screen' | 'presets'>('element');
+  const [mobileSheet, setMobileSheet] = useState<'none' | 'layers' | 'inspector' | 'timeline'>('none');
   const [previewContactId, setPreviewContactId] = useState<string>(contacts[0]?.id || '');
-  const [zoom, setZoom] = useState(0.76);
+  const [zoom, setZoom] = useState(0.7);
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [snapGuides, setSnapGuides] = useState<{ x?: number | null; y?: number | null }>({});
   const [dirty, setDirty] = useState(false);
@@ -118,7 +119,20 @@ export function CustomiseCentre({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wallpaperInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync draft when parent config changes externally (e.g. theme switch)
+  // Responsive initial zoom for mobile vs desktop
+  useEffect(() => {
+    const calcZoom = () => {
+      if (window.innerWidth < 1024) {
+        setZoom(Math.min(0.68, Math.max(0.46, (window.innerWidth - 48) / LOGICAL_WIDTH)));
+      } else {
+        setZoom(Math.min(0.76, Math.max(0.56, (window.innerHeight - 360) / LOGICAL_HEIGHT)));
+      }
+    };
+    calcZoom();
+    window.addEventListener('resize', calcZoom);
+    return () => window.removeEventListener('resize', calcZoom);
+  }, []);
+
   useEffect(() => {
     setDraft(structuredClone(config));
     setDirty(false);
@@ -138,7 +152,6 @@ export function CustomiseCentre({
     [selectedElement, selectedKfId]
   );
 
-  // Push history helper
   const commitDraft = useCallback(
     (updater: (prev: DialerConfig) => DialerConfig, recordHistory = true) => {
       setDraft((prev) => {
@@ -177,7 +190,14 @@ export function CustomiseCentre({
     });
   }, [draft]);
 
-  // Keyboard shortcuts: Undo/Redo + Arrow Nudge
+  const updateElement = (id: string, patch: Partial<ScreenElement>, recordHistory = true) => {
+    commitDraft((next) => {
+      const target = next.screens[activeScreenId].elements.find((e) => e.id === id);
+      if (target) Object.assign(target, patch);
+      return next;
+    }, recordHistory);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -207,7 +227,6 @@ export function CustomiseCentre({
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  // Timeline playback loop
   useEffect(() => {
     if (!isPlaying) return;
     let raf = 0;
@@ -230,15 +249,7 @@ export function CustomiseCentre({
     return () => cancelAnimationFrame(raf);
   }, [isPlaying, activeScreen.duration, loopPlayback]);
 
-  const updateElement = (id: string, patch: Partial<ScreenElement>, recordHistory = true) => {
-    commitDraft((next) => {
-      const target = next.screens[activeScreenId].elements.find((e) => e.id === id);
-      if (target) Object.assign(target, patch);
-      return next;
-    }, recordHistory);
-  };
-
-  // Direct Canvas Gesture Arbitration: Drag Element
+  // Drag Element with Magnetic Snap Guides
   const handleSelectAndDrag = (id: string, e: React.PointerEvent<HTMLDivElement>) => {
     setSelectedId(id);
     setInspectorTab('element');
@@ -273,7 +284,6 @@ export function CustomiseCentre({
           nextY = Math.round(LOGICAL_HEIGHT / 2 - el.height / 2);
           guideY = LOGICAL_HEIGHT / 2;
         }
-        // Snap against siblings horizontally/vertically
         for (const other of activeScreen.elements) {
           if (other.id === id || !other.visible) continue;
           const otherCx = other.x + other.width / 2;
@@ -315,7 +325,6 @@ export function CustomiseCentre({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Direct Canvas Corner Resize
   const handleResizeStart = (
     id: string,
     corner: 'nw' | 'ne' | 'sw' | 'se',
@@ -354,9 +363,7 @@ export function CustomiseCentre({
           item.y = y;
           item.width = w;
           item.height = h;
-          if (item.shape === 'circle') {
-            item.borderRadius = Math.round(Math.min(w, h) / 2);
-          }
+          if (item.shape === 'circle') item.borderRadius = Math.round(Math.min(w, h) / 2);
         }
         return next;
       });
@@ -374,7 +381,6 @@ export function CustomiseCentre({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Direct Canvas Rotation Handle
   const handleRotateStart = (id: string, e: React.PointerEvent<HTMLDivElement>) => {
     const el = activeScreen.elements.find((item) => item.id === id);
     if (!el || el.locked) return;
@@ -438,7 +444,6 @@ export function CustomiseCentre({
     });
   };
 
-  // Keyframe helpers
   const handleAddKeyframe = () => {
     if (!selectedElement) return;
     const kf: Keyframe = {
@@ -505,7 +510,6 @@ export function CustomiseCentre({
     setSelectedKfId(null);
   };
 
-  // Timeline scrubbing
   const handleScrub = (clientX: number) => {
     const rect = timelineTrackRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -525,7 +529,6 @@ export function CustomiseCentre({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Import JSON config
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -543,7 +546,6 @@ export function CustomiseCentre({
     reader.readAsText(file);
   };
 
-  // Custom wallpaper image upload
   const handleWallpaperUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -563,1027 +565,1040 @@ export function CustomiseCentre({
     [activeScreen.elements]
   );
 
-  return (
-    <div className="flex flex-col h-[calc(100vh-61px)] min-h-[700px] bg-zinc-100 dark:bg-[#070a10] text-zinc-900 dark:text-zinc-100 overflow-hidden">
-      {/* Top Studio Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 bg-white dark:bg-[#0d131d] border-b border-zinc-200 dark:border-zinc-800/90 shrink-0">
-        {/* Screen Selector */}
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-zinc-100 dark:bg-zinc-900 overflow-x-auto">
-          {(['dialpad', 'incoming', 'outgoing', 'ongoing'] as ScreenId[]).map((sid) => (
+  // Reusable Layers panel body (shared between desktop sidebar and mobile sheet!)
+  const renderLayersContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="px-3.5 py-2.5 border-b border-black/[0.06] dark:border-white/[0.08] flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-2 text-xs font-semibold text-zinc-800 dark:text-zinc-100">
+          <Layers size={14} />
+          Layers ({activeScreen.elements.length})
+        </div>
+        {selectedElement && (
+          <div className="flex items-center gap-0.5">
             <button
-              key={sid}
               type="button"
+              onClick={() => handleReorder(selectedElement.id, 1)}
+              title="Bring Forward"
+              className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.09] flex items-center justify-center"
+            >
+              <ArrowUp size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleReorder(selectedElement.id, -1)}
+              title="Send Backward"
+              className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.09] flex items-center justify-center"
+            >
+              <ArrowDown size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={handleDuplicateElement}
+              title="Duplicate element"
+              className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.09] flex items-center justify-center"
+            >
+              <Copy size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteElement}
+              title="Delete element"
+              className="w-7 h-7 rounded-lg hover:bg-red-500/18 text-red-500 dark:text-red-400 flex items-center justify-center"
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {sortedLayers.map((el) => {
+          const active = el.id === selectedId;
+          return (
+            <div
+              key={el.id}
               onClick={() => {
-                setActiveScreenId(sid);
-                const first = draft.screens[sid].elements[0];
-                setSelectedId(first?.id || null);
+                setSelectedId(el.id);
+                setInspectorTab('element');
                 setSelectedKfId(null);
-                setPlayhead(draft.screens[sid].duration * 0.4);
-                setIsPlaying(false);
               }}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors whitespace-nowrap shrink-0 ${
-                activeScreenId === sid
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-50 shadow-sm'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+              className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
+                active
+                  ? 'lg-rim-edge lg-mat-tinted text-white font-medium'
+                  : 'text-zinc-700 dark:text-zinc-300/85 hover:bg-black/[0.05] dark:hover:bg-white/[0.06]'
               }`}
             >
-              {sid === 'dialpad' ? 'Dialpad' : `${sid} call`}
+              <span className="truncate flex-1">{el.label}</span>
+              {el.keyframes.length > 0 && (
+                <span className={`text-[10px] font-mono tabular-nums ${active ? 'text-amber-200' : 'text-amber-500'}`}>
+                  {el.keyframes.length}kf
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateElement(el.id, { locked: !el.locked });
+                }}
+                aria-label={el.locked ? 'Unlock' : 'Lock'}
+                className="p-0.5 opacity-80 hover:opacity-100"
+              >
+                {el.locked ? <Lock size={12} /> : <Unlock size={12} className="opacity-50" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  updateElement(el.id, { visible: !el.visible });
+                }}
+                aria-label={el.visible ? 'Hide' : 'Show'}
+                className="p-0.5 opacity-80 hover:opacity-100"
+              >
+                {el.visible ? <Eye size={12} /> : <EyeOff size={12} className="text-red-300" />}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  // Reusable Inspector content (shared between desktop sidebar and mobile sheet!)
+  const renderInspectorContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="p-2 border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
+        <GlassSegmentedControl
+          value={inspectorTab}
+          onChange={setInspectorTab}
+          options={[
+            { value: 'element', label: 'Element' },
+            { value: 'screen', label: 'Backdrop' },
+            { value: 'presets', label: 'Presets' },
+          ]}
+          className="w-full"
+        />
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
+        {inspectorTab === 'element' && (
+          <>
+            {!selectedElement ? (
+              <div className="py-10 text-center text-zinc-500 dark:text-zinc-400">
+                <Sliders size={20} className="mx-auto mb-2 opacity-40" />
+                Tap any element on the phone canvas to edit it directly.
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-semibold text-sm text-zinc-950 dark:text-white">
+                      {selectedElement.label}
+                    </div>
+                    <div className="text-[11px] text-zinc-500 dark:text-zinc-400 capitalize">
+                      {selectedElement.kind.replace('_', ' ')}
+                    </div>
+                  </div>
+                  <GlassButton variant="clear" size="sm" onClick={handleDuplicateElement} className="h-7 px-2.5 text-[11px]">
+                    Duplicate
+                  </GlassButton>
+                </div>
+
+                {(selectedElement.kind === 'dial_key' ||
+                  selectedElement.kind === 'button' ||
+                  selectedElement.kind === 'status' ||
+                  selectedElement.kind === 'label') && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-zinc-500 dark:text-zinc-400">Label</span>
+                      <input
+                        type="text"
+                        value={selectedElement.text || ''}
+                        onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })}
+                        className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl text-xs text-zinc-950 dark:text-white"
+                      />
+                    </label>
+                    {selectedElement.kind === 'dial_key' && (
+                      <label className="space-y-1">
+                        <span className="text-zinc-500 dark:text-zinc-400">Sub-letters</span>
+                        <input
+                          type="text"
+                          value={selectedElement.subText || ''}
+                          onChange={(e) => updateElement(selectedElement.id, { subText: e.target.value })}
+                          className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl text-xs text-zinc-950 dark:text-white"
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { k: 'x', label: 'X (dp)' },
+                    { k: 'y', label: 'Y (dp)' },
+                    { k: 'width', label: 'Width' },
+                    { k: 'height', label: 'Height' },
+                  ] as const).map((f) => (
+                    <label key={f.k} className="space-y-1">
+                      <span className="text-zinc-500 dark:text-zinc-400">{f.label}</span>
+                      <input
+                        type="number"
+                        value={Math.round(selectedElement[f.k])}
+                        onChange={(e) =>
+                          updateElement(selectedElement.id, {
+                            [f.k]: Math.max(f.k === 'width' || f.k === 'height' ? 20 : -80, Number(e.target.value)),
+                          })
+                        }
+                        className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl font-mono tabular-nums text-zinc-950 dark:text-white"
+                      />
+                    </label>
+                  ))}
+                </div>
+
+                <div className="space-y-3">
+                  <GlassSlider
+                    label="Rotation"
+                    value={selectedElement.rotation}
+                    valueText={`${selectedElement.rotation}°`}
+                    min={-180}
+                    max={180}
+                    onChange={(v) => updateElement(selectedElement.id, { rotation: v }, false)}
+                  />
+                  <GlassSlider
+                    label="Opacity"
+                    value={selectedElement.opacity}
+                    valueText={`${Math.round(selectedElement.opacity * 100)}%`}
+                    min={0.1}
+                    max={1}
+                    step={0.02}
+                    onChange={(v) => updateElement(selectedElement.id, { opacity: v }, false)}
+                  />
+                </div>
+
+                <div className="space-y-2.5 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <div className="text-zinc-500 dark:text-zinc-400 font-medium">Shape & Glass Material</div>
+                  <GlassSegmentedControl
+                    value={selectedElement.shape}
+                    onChange={(sh) => updateElement(selectedElement.id, { shape: sh })}
+                    options={SHAPE_OPTIONS.map((sh) => ({
+                      value: sh,
+                      label: sh.charAt(0).toUpperCase() + sh.slice(1),
+                    }))}
+                    className="w-full"
+                  />
+                  <GlassSegmentedControl
+                    value={selectedElement.surfaceMode}
+                    onChange={(sf) => updateElement(selectedElement.id, { surfaceMode: sf })}
+                    options={SURFACE_OPTIONS}
+                    className="w-full"
+                  />
+                  {selectedElement.shape === 'rounded' && (
+                    <GlassSlider
+                      label="Corner radius"
+                      value={selectedElement.borderRadius}
+                      valueText={`${selectedElement.borderRadius}dp`}
+                      min={0}
+                      max={60}
+                      onChange={(v) => updateElement(selectedElement.id, { borderRadius: v }, false)}
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-2.5 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <div className="text-zinc-500 dark:text-zinc-400 font-medium">Typography & Icon</div>
+                  <select
+                    value={selectedElement.fontFamily}
+                    onChange={(e) =>
+                      updateElement(selectedElement.id, { fontFamily: e.target.value as FontChoice })
+                    }
+                    className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl text-zinc-950 dark:text-white bg-transparent"
+                  >
+                    {FONT_OPTIONS.map((f) => (
+                      <option key={f} value={f} className="bg-zinc-900 text-white">
+                        {f}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="text-zinc-500 dark:text-zinc-400">Size</span>
+                      <input
+                        type="number"
+                        min={9}
+                        max={56}
+                        value={selectedElement.fontSize}
+                        onChange={(e) => updateElement(selectedElement.id, { fontSize: Number(e.target.value) })}
+                        className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl font-mono tabular-nums text-zinc-950 dark:text-white"
+                      />
+                    </label>
+                    {selectedElement.kind === 'button' && (
+                      <label className="space-y-1">
+                        <span className="text-zinc-500 dark:text-zinc-400">Icon</span>
+                        <select
+                          value={selectedElement.icon}
+                          onChange={(e) =>
+                            updateElement(selectedElement.id, { icon: e.target.value as IconChoice })
+                          }
+                          className="lg-mat-recessed w-full h-8 px-2.5 rounded-xl text-zinc-950 dark:text-white bg-transparent"
+                        >
+                          {ICON_OPTIONS.map((ic) => (
+                            <option key={ic} value={ic} className="bg-zinc-900 text-white">
+                              {ic}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
+                  <label className="space-y-1">
+                    <span className="text-zinc-500 dark:text-zinc-400">Fill tint</span>
+                    <input
+                      type="color"
+                      value={selectedElement.backgroundColor.startsWith('#') ? selectedElement.backgroundColor : '#1e293b'}
+                      onChange={(e) => updateElement(selectedElement.id, { backgroundColor: e.target.value })}
+                      className="lg-mat-recessed w-full h-8 rounded-xl cursor-pointer"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-zinc-500 dark:text-zinc-400">Text / icon</span>
+                    <input
+                      type="color"
+                      value={selectedElement.textColor.startsWith('#') ? selectedElement.textColor : '#ffffff'}
+                      onChange={(e) => updateElement(selectedElement.id, { textColor: e.target.value })}
+                      className="lg-mat-recessed w-full h-8 rounded-xl cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-2">
+                  <GlassButton
+                    variant="danger"
+                    size="sm"
+                    onClick={handleDeleteElement}
+                    className="w-full h-9 rounded-xl"
+                  >
+                    <Trash2 size={13} />
+                    Delete Layer
+                  </GlassButton>
+                </div>
+              </>
+            )}
+          </>
+        )}
+
+        {inspectorTab === 'screen' && (
+          <div className="space-y-4">
+            <div>
+              <div className="text-zinc-500 dark:text-zinc-400 font-medium mb-2">Call Screen Wallpaper</div>
+              <div className="grid grid-cols-3 gap-2">
+                {WALLPAPERS.map((wp) => (
+                  <button
+                    key={wp.id}
+                    type="button"
+                    onClick={() =>
+                      commitDraft((next) => {
+                        next.screens[activeScreenId].background.type = wp.url ? 'wallpaper' : 'color';
+                        next.screens[activeScreenId].background.wallpaperUrl = wp.url;
+                        if (!wp.url) next.screens[activeScreenId].background.color = '#05080f';
+                        return next;
+                      })
+                    }
+                    className={`rounded-xl overflow-hidden transition-all ${
+                      activeScreen.background.wallpaperUrl === wp.url
+                        ? 'ring-2 ring-sky-400 scale-[1.02]'
+                        : 'ring-1 ring-white/15 hover:ring-white/35'
+                    }`}
+                  >
+                    <div className="h-16 bg-zinc-950">
+                      {wp.url ? (
+                        <img src={wp.url} alt={wp.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full bg-[#05080f]" />
+                      )}
+                    </div>
+                    <div className="py-1 text-[10px] font-medium truncate px-1 bg-black/25 dark:bg-white/5">
+                      {wp.name}
+                    </div>
+                  </button>
+                ))}
+              </div>
+              <input ref={wallpaperInputRef} type="file" accept="image/*" className="hidden" onChange={handleWallpaperUpload} />
+              <GlassButton
+                variant="clear"
+                size="sm"
+                onClick={() => wallpaperInputRef.current?.click()}
+                className="mt-3 w-full h-9 rounded-xl"
+              >
+                <Upload size={13} />
+                Import Custom Wallpaper
+              </GlassButton>
+            </div>
+
+            <GlassSlider
+              label="Contrast scrim"
+              value={activeScreen.background.scrimOpacity}
+              valueText={`${Math.round(activeScreen.background.scrimOpacity * 100)}%`}
+              min={0}
+              max={0.9}
+              step={0.02}
+              onChange={(v) =>
+                commitDraft((next) => {
+                  next.screens[activeScreenId].background.scrimOpacity = v;
+                  return next;
+                }, false)
+              }
+            />
+            <GlassSlider
+              label="Wallpaper blur"
+              value={activeScreen.background.blur}
+              valueText={`${activeScreen.background.blur}px`}
+              min={0}
+              max={24}
+              onChange={(v) =>
+                commitDraft((next) => {
+                  next.screens[activeScreenId].background.blur = v;
+                  return next;
+                }, false)
+              }
+            />
+            <GlassSlider
+              label="Timeline duration"
+              value={activeScreen.duration}
+              valueText={`${activeScreen.duration.toFixed(1)}s`}
+              min={0.8}
+              max={6}
+              step={0.2}
+              onChange={(v) =>
+                commitDraft((next) => {
+                  next.screens[activeScreenId].duration = v;
+                  return next;
+                })
+              }
+            />
+
+            <GlassButton
+              variant="clear"
+              size="sm"
+              onClick={() => {
+                const fresh = createDefaultConfig().screens[activeScreenId];
+                commitDraft((next) => {
+                  next.screens[activeScreenId] = fresh;
+                  return next;
+                });
+              }}
+              className="w-full h-9 rounded-xl"
+            >
+              <RotateCcw size={13} />
+              Reset This Screen
+            </GlassButton>
+          </div>
+        )}
+
+        {inspectorTab === 'presets' && (
+          <div className="space-y-4">
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="New preset name..."
+                value={presetInput}
+                onChange={(e) => setPresetInput(e.target.value)}
+                className="lg-mat-recessed flex-1 h-9 px-3 rounded-xl text-xs text-zinc-950 dark:text-white placeholder:text-zinc-500"
+              />
+              <GlassButton
+                variant="tinted"
+                size="sm"
+                onClick={() => {
+                  if (!presetInput.trim()) return;
+                  const named = { ...structuredClone(draft), presetName: presetInput.trim() };
+                  onSavePreset(presetInput.trim(), named);
+                  setDraft(named);
+                  setPresetInput('');
+                }}
+                className="h-9 px-3 rounded-xl"
+              >
+                Save
+              </GlassButton>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-zinc-500 dark:text-zinc-400 font-medium">Built-in themes</div>
+              <div className="grid grid-cols-2 gap-2">
+                <GlassButton
+                  variant="clear"
+                  size="sm"
+                  onClick={() => {
+                    const cfg = createDefaultConfig();
+                    commitDraft(() => cfg);
+                    onApplyConfig(cfg, 'Restored Classic Liquid Glass.');
+                  }}
+                  className="h-9 rounded-xl"
+                >
+                  Alpine Dusk
+                </GlassButton>
+                <GlassButton
+                  variant="clear"
+                  size="sm"
+                  onClick={() => {
+                    const cfg = createLightPresetConfig();
+                    commitDraft(() => cfg);
+                    onApplyConfig(cfg, 'Applied Mist Glass Daylight.');
+                  }}
+                  className="h-9 rounded-xl"
+                >
+                  Mist Glass
+                </GlassButton>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-zinc-500 dark:text-zinc-400 font-medium">Saved presets ({presets.length})</div>
+              {presets.length === 0 ? (
+                <div className="text-[11px] text-zinc-500 py-2">
+                  Save your current layout as a reusable preset.
+                </div>
+              ) : (
+                presets.map((p) => (
+                  <div
+                    key={p.id}
+                    className="lg-mat-recessed flex items-center justify-between gap-2 p-2.5 rounded-xl"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const loaded = structuredClone(p.config);
+                        commitDraft(() => loaded);
+                        onApplyConfig(loaded, `Loaded preset "${p.name}".`);
+                      }}
+                      className="text-left min-w-0 flex-1"
+                    >
+                      <div className="font-medium truncate text-zinc-950 dark:text-white">{p.name}</div>
+                      <div className="text-[10px] text-zinc-500">{p.createdAt}</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeletePreset(p.id)}
+                      className="p-1 text-zinc-400 hover:text-red-400"
+                      aria-label="Delete preset"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
+              <GlassButton
+                variant="clear"
+                size="sm"
+                onClick={() => downloadJsonFile(`${draft.presetName.toLowerCase().replace(/\s+/g, '-')}.json`, draft)}
+                className="h-9 rounded-xl"
+              >
+                <Download size={12} />
+                Export JSON
+              </GlassButton>
+              <GlassButton
+                variant="clear"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                className="h-9 rounded-xl"
+              >
+                <Upload size={12} />
+                Import JSON
+              </GlassButton>
+              <input ref={fileInputRef} type="file" accept="application/json" className="hidden" onChange={handleImportJson} />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  // Reusable Timeline & Keyframe Editor (shared between desktop dock and mobile sheet!)
+  const renderTimelineContent = () => (
+    <div className="flex flex-col h-full">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsPlaying(false);
+              setPlayhead(0);
+            }}
+            aria-label="Restart timeline"
+            className="w-7 h-7 rounded-lg hover:bg-black/[0.06] dark:hover:bg-white/[0.08] flex items-center justify-center"
+          >
+            <SkipBack size={13} />
+          </button>
+          <GlassButton
+            variant="tinted"
+            size="sm"
+            onClick={() => setIsPlaying((p) => !p)}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="h-7 px-3 rounded-lg"
+          >
+            {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+            {isPlaying ? 'Pause' : 'Play'}
+          </GlassButton>
+          <button
+            type="button"
+            onClick={() => setLoopPlayback((l) => !l)}
+            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium ${
+              loopPlayback ? 'lg-mat-recessed text-zinc-950 dark:text-white' : 'text-zinc-500'
+            }`}
+          >
+            Loop
+          </button>
+          <span className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400 pl-1">
+            {playhead.toFixed(2)}s / {activeScreen.duration.toFixed(2)}s
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {selectedElement && (
+            <GlassButton
+              variant="clear"
+              size="sm"
+              onClick={handleAddKeyframe}
+              className="h-7 px-2.5 rounded-lg text-[11px] text-amber-600 dark:text-amber-300"
+            >
+              <Plus size={12} />
+              Keyframe ({playhead.toFixed(2)}s)
+            </GlassButton>
+          )}
+          {selectedKeyframe && (
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <span className="text-zinc-500">Scale</span>
+              <input
+                type="number"
+                step={0.05}
+                min={0.2}
+                max={2.5}
+                value={selectedKeyframe.scale}
+                onChange={(e) => handleUpdateKeyframe({ scale: Number(e.target.value) })}
+                className="lg-mat-recessed w-12 h-6 px-1.5 rounded-md font-mono tabular-nums"
+              />
+              <span className="text-zinc-500">ΔY</span>
+              <input
+                type="number"
+                value={selectedKeyframe.y}
+                onChange={(e) => handleUpdateKeyframe({ y: Number(e.target.value) })}
+                className="lg-mat-recessed w-12 h-6 px-1.5 rounded-md font-mono tabular-nums"
+              />
+              <span className="text-zinc-500">α</span>
+              <input
+                type="number"
+                step={0.1}
+                min={0}
+                max={1}
+                value={selectedKeyframe.opacity}
+                onChange={(e) => handleUpdateKeyframe({ opacity: Number(e.target.value) })}
+                className="lg-mat-recessed w-12 h-6 px-1.5 rounded-md font-mono tabular-nums"
+              />
+              <select
+                value={selectedKeyframe.easing}
+                onChange={(e) => handleUpdateKeyframe({ easing: e.target.value as EasingType })}
+                className="lg-mat-recessed h-6 px-1.5 rounded-md bg-transparent"
+              >
+                {EASING_OPTIONS.map((ea) => (
+                  <option key={ea} value={ea} className="bg-zinc-900 text-white">
+                    {ea}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={handleDuplicateKeyframe}
+                title="Duplicate keyframe"
+                className="w-6 h-6 rounded hover:bg-white/10 flex items-center justify-center"
+              >
+                <Copy size={11} />
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteKeyframe}
+                title="Delete keyframe"
+                className="w-6 h-6 rounded hover:bg-red-500/20 text-red-400 flex items-center justify-center"
+              >
+                <Trash2 size={11} />
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="w-28 sm:w-44 shrink-0 border-r border-black/[0.06] dark:border-white/[0.08] overflow-y-auto text-[11px]">
+          <div className="h-6 px-2.5 flex items-center text-zinc-500 border-b border-black/[0.06] dark:border-white/[0.06]">
+            Layer Track
+          </div>
+          {sortedLayers.map((el) => (
+            <button
+              key={el.id}
+              type="button"
+              onClick={() => {
+                setSelectedId(el.id);
+                setSelectedKfId(null);
+              }}
+              className={`w-full h-7 px-2.5 flex items-center text-left border-b border-black/[0.04] dark:border-white/[0.04] truncate ${
+                selectedId === el.id
+                  ? 'bg-sky-500/18 text-sky-700 dark:text-sky-200 font-medium'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:bg-white/[0.03]'
+              }`}
+            >
+              <span className="truncate">{el.label}</span>
             </button>
           ))}
         </div>
 
-        {/* Editing Tools */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleUndo}
-            disabled={past.length === 0}
-            title="Undo (Ctrl+Z)"
-            className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-35"
-          >
-            <Undo2 size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={handleRedo}
-            disabled={future.length === 0}
-            title="Redo (Ctrl+Shift+Z)"
-            className="w-8 h-8 rounded-md flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-35"
-          >
-            <Redo2 size={15} />
-          </button>
-          <div className="w-px h-5 bg-zinc-200 dark:bg-zinc-800 mx-0.5" />
-          <button
-            type="button"
-            onClick={() => setSnapEnabled((s) => !s)}
-            title="Toggle magnetic snap guides"
-            className={`h-8 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 ${
-              snapEnabled
-                ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
-                : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-            }`}
-          >
-            <Magnet size={13} />
-            Snap
-          </button>
-          <div className="hidden sm:flex items-center gap-1 px-1">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(0.45, Number((z - 0.1).toFixed(2))))}
-              aria-label="Zoom out"
-              className="w-7 h-7 rounded flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <ZoomOut size={14} />
-            </button>
-            <span className="w-10 text-center text-[11px] font-mono tabular-nums text-zinc-500">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(1.25, Number((z + 0.1).toFixed(2))))}
-              aria-label="Zoom in"
-              className="w-7 h-7 rounded flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            >
-              <ZoomIn size={14} />
-            </button>
+        <div
+          ref={timelineTrackRef}
+          onPointerDown={handleScrubStart}
+          className="flex-1 relative overflow-y-auto cursor-ew-resize select-none"
+        >
+          <div className="h-6 border-b border-black/[0.06] dark:border-white/[0.06] relative bg-black/[0.03] dark:bg-black/25">
+            {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
+              <div
+                key={frac}
+                className="absolute top-0 bottom-0 flex items-center text-[10px] font-mono tabular-nums text-zinc-500 pl-1 border-l border-black/10 dark:border-white/10"
+                style={{ left: `${frac * 100}%` }}
+              >
+                {(frac * activeScreen.duration).toFixed(1)}s
+              </div>
+            ))}
           </div>
-          <div className="w-px h-5 bg-zinc-200 dark:bg-zinc-800 mx-0.5 hidden sm:block" />
-          <button
-            type="button"
-            onClick={() => previewContact && onTestScreen(activeScreenId, previewContact)}
-            className="h-8 px-3 rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium whitespace-nowrap shrink-0"
+
+          {sortedLayers.map((el) => (
+            <div
+              key={el.id}
+              className={`h-7 relative border-b border-black/[0.04] dark:border-white/[0.04] ${
+                selectedId === el.id ? 'bg-sky-500/[0.08]' : ''
+              }`}
+            >
+              {el.keyframes.length >= 2 && (
+                <div
+                  className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-sky-400/30 pointer-events-none"
+                  style={{
+                    left: `${(Math.min(...el.keyframes.map((k) => k.time)) / activeScreen.duration) * 100}%`,
+                    width: `${
+                      ((Math.max(...el.keyframes.map((k) => k.time)) -
+                        Math.min(...el.keyframes.map((k) => k.time))) /
+                        activeScreen.duration) *
+                      100
+                    }%`,
+                  }}
+                />
+              )}
+
+              {el.keyframes.map((kf) => {
+                const pct = Math.max(0, Math.min(100, (kf.time / activeScreen.duration) * 100));
+                const active = selectedKfId === kf.id;
+                return (
+                  <button
+                    key={kf.id}
+                    type="button"
+                    title={`${el.label} · ${kf.time.toFixed(2)}s · ${kf.easing}`}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelectedId(el.id);
+                      setSelectedKfId(kf.id);
+                      setPlayhead(kf.time);
+                    }}
+                    className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rotate-45 border transition-transform ${
+                      active
+                        ? 'bg-sky-300 border-white scale-125 z-20'
+                        : 'bg-amber-400 border-amber-950/60 hover:scale-125 z-10'
+                    }`}
+                    style={{ left: `${pct}%` }}
+                  />
+                );
+              })}
+            </div>
+          ))}
+
+          {/* Playhead */}
+          <div
+            className="absolute top-0 bottom-0 w-px bg-rose-500 pointer-events-none z-30"
+            style={{ left: `${Math.max(0, Math.min(100, (playhead / activeScreen.duration) * 100))}%` }}
           >
-            Live Preview
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onApplyConfig(draft, `Applied "${draft.presetName}" to live dialer.`);
-              setDirty(false);
-            }}
-            className={`h-8 px-3.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              dirty
-                ? 'bg-sky-600 hover:bg-sky-500 text-white'
-                : 'bg-emerald-600/90 hover:bg-emerald-600 text-white'
-            }`}
-          >
-            <Check size={14} />
-            {dirty ? 'Save & Apply' : 'Applied'}
-          </button>
+            <div className="w-2.5 h-2.5 -ml-[4.5px] bg-rose-500 rounded-b-xs" />
+          </div>
         </div>
       </div>
+    </div>
+  );
 
-      {/* Main 3-Column Studio Body */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
-        {/* Left: Layers Panel */}
-        <aside className="hidden lg:flex w-64 shrink-0 flex-col bg-white dark:bg-[#0d131d] border-r border-zinc-200 dark:border-zinc-800/90">
-          <div className="px-3.5 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200">
-              <Layers size={14} />
-              Layers ({activeScreen.elements.length})
+  return (
+    <div className="flex flex-col h-[calc(100dvh-146px)] lg:h-[calc(100vh-76px)] min-h-[600px] px-2.5 sm:px-4 pt-2 pb-2 gap-2.5 overflow-hidden">
+      {/* Compact Floating Liquid Glass Studio Toolbar */}
+      <LiquidGlassSurface
+        variant="frosted"
+        cornerRadius={20}
+        lowPerformanceMode={draft.lowPerformanceMode}
+        themeMode={draft.themeMode}
+        className="px-2.5 py-2 shrink-0"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <GlassSegmentedControl
+            value={activeScreenId}
+            onChange={(sid) => {
+              setActiveScreenId(sid);
+              const first = draft.screens[sid].elements[0];
+              setSelectedId(first?.id || null);
+              setSelectedKfId(null);
+              setPlayhead(draft.screens[sid].duration * 0.4);
+              setIsPlaying(false);
+            }}
+            options={[
+              { value: 'dialpad', label: 'Dialpad' },
+              { value: 'incoming', label: 'Incoming' },
+              { value: 'outgoing', label: 'Outgoing' },
+              { value: 'ongoing', label: 'Ongoing' },
+            ]}
+          />
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={past.length === 0}
+              title="Undo (Ctrl+Z)"
+              className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.09] disabled:opacity-30"
+            >
+              <Undo2 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={future.length === 0}
+              title="Redo (Ctrl+Shift+Z)"
+              className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.09] disabled:opacity-30"
+            >
+              <Redo2 size={14} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((s) => !s)}
+              title="Toggle magnetic snap guides"
+              className={`h-8 px-2.5 rounded-xl text-xs font-medium flex items-center gap-1 ${
+                snapEnabled ? 'lg-mat-tinted text-white' : 'text-zinc-500 hover:bg-white/[0.06]'
+              }`}
+            >
+              <Magnet size={13} />
+              <span className="hidden sm:inline">Snap</span>
+            </button>
+
+            <div className="hidden sm:flex items-center gap-0.5 px-1">
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.max(0.42, Number((z - 0.08).toFixed(2))))}
+                aria-label="Zoom out"
+                className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-white/[0.08]"
+              >
+                <ZoomOut size={14} />
+              </button>
+              <span className="w-10 text-center text-[11px] font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoom((z) => Math.min(1.15, Number((z + 0.08).toFixed(2))))}
+                aria-label="Zoom in"
+                className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-white/[0.08]"
+              >
+                <ZoomIn size={14} />
+              </button>
             </div>
-            {selectedElement && (
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => handleReorder(selectedElement.id, 1)}
-                  title="Bring Forward"
-                  className="w-6 h-6 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center"
-                >
-                  <ArrowUp size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleReorder(selectedElement.id, -1)}
-                  title="Send Backward"
-                  className="w-6 h-6 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center"
-                >
-                  <ArrowDown size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDuplicateElement}
-                  title="Duplicate element"
-                  className="w-6 h-6 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center"
-                >
-                  <Copy size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteElement}
-                  title="Delete element"
-                  className="w-6 h-6 rounded hover:bg-red-500/15 text-red-500 flex items-center justify-center"
-                >
-                  <Trash2 size={12} />
-                </button>
-              </div>
-            )}
-          </div>
 
-          <div className="flex-1 overflow-y-auto p-1.5 space-y-0.5">
-            {sortedLayers.map((el) => {
-              const active = el.id === selectedId;
-              return (
-                <div
-                  key={el.id}
-                  onClick={() => {
-                    setSelectedId(el.id);
-                    setInspectorTab('element');
-                    setSelectedKfId(null);
-                  }}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300 font-medium'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
-                  }`}
-                >
-                  <span className="truncate flex-1">{el.label}</span>
-                  {el.keyframes.length > 0 && (
-                    <span className="text-[10px] font-mono tabular-nums text-amber-500">
-                      {el.keyframes.length}kf
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateElement(el.id, { locked: !el.locked });
-                    }}
-                    aria-label={el.locked ? 'Unlock' : 'Lock'}
-                    className="p-0.5 text-zinc-400 hover:text-zinc-200"
-                  >
-                    {el.locked ? <Lock size={12} /> : <Unlock size={12} className="opacity-40" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      updateElement(el.id, { visible: !el.visible });
-                    }}
-                    aria-label={el.visible ? 'Hide' : 'Show'}
-                    className="p-0.5 text-zinc-400 hover:text-zinc-200"
-                  >
-                    {el.visible ? <Eye size={12} /> : <EyeOff size={12} className="text-red-400" />}
-                  </button>
-                </div>
-              );
-            })}
+            <GlassButton
+              variant="clear"
+              size="sm"
+              onClick={() => previewContact && onTestScreen(activeScreenId, previewContact)}
+              className="h-8 px-3 rounded-xl"
+            >
+              Preview
+            </GlassButton>
+            <GlassButton
+              variant={dirty ? 'tinted' : 'success'}
+              size="sm"
+              onClick={() => {
+                onApplyConfig(draft, `Applied "${draft.presetName}" to live dialer.`);
+                setDirty(false);
+              }}
+              className="h-8 px-3.5 rounded-xl"
+            >
+              <Check size={14} />
+              {dirty ? 'Save & Apply' : 'Applied'}
+            </GlassButton>
           </div>
-        </aside>
+        </div>
+      </LiquidGlassSurface>
 
-        {/* Center: Full-Screen Interactive Phone Canvas */}
+      {/* Main 3-Column Glass Studio */}
+      <div className="flex-1 min-h-0 flex gap-2.5 overflow-hidden relative">
+        {/* Desktop Left Layers Panel */}
+        <LiquidGlassSurface
+          variant="frosted"
+          cornerRadius={22}
+          lowPerformanceMode={draft.lowPerformanceMode}
+          themeMode={draft.themeMode}
+          className="hidden lg:flex lg:flex-col w-64 shrink-0 overflow-hidden"
+        >
+          {renderLayersContent()}
+        </LiquidGlassSurface>
+
+        {/* Center Full-Screen Canvas */}
         <main
-          className="flex-1 min-w-0 min-h-0 flex flex-col items-center justify-center relative overflow-auto p-4 bg-zinc-200/70 dark:bg-[#06090e]"
+          className="lg-mat-recessed flex-1 min-w-0 min-h-0 rounded-3xl flex flex-col items-center justify-center relative overflow-auto p-3 sm:p-4"
           onPointerDown={() => setSelectedId(null)}
           onWheel={(e) => {
             if (e.ctrlKey || e.metaKey) {
               e.preventDefault();
-              setZoom((z) => Math.max(0.45, Math.min(1.25, Number((z - e.deltaY * 0.001).toFixed(2)))));
+              setZoom((z) => Math.max(0.42, Math.min(1.15, Number((z - e.deltaY * 0.001).toFixed(2)))));
             }
           }}
         >
-          {/* Floating Contact Stress-Test Switcher above canvas */}
           <div
-            className="mb-3 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400"
+            className="mb-2.5 flex items-center gap-2 text-[11px] text-zinc-600 dark:text-zinc-300/80"
             onPointerDown={(e) => e.stopPropagation()}
           >
             <span>Test caller:</span>
             <select
               value={previewContactId}
               onChange={(e) => setPreviewContactId(e.target.value)}
-              className="h-7 px-2 rounded-md bg-white dark:bg-[#111824] border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100"
+              className="lg-mat-clear h-7 px-2.5 rounded-lg text-[11px] text-zinc-950 dark:text-white bg-transparent border border-white/15"
             >
               {contacts.map((c) => (
-                <option key={c.id} value={c.id}>
+                <option key={c.id} value={c.id} className="bg-zinc-900 text-white">
                   {c.name}
                 </option>
               ))}
             </select>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">RMX3241 · 360×800 dp</span>
+            <span aria-hidden="true" className="hidden sm:inline">·</span>
+            <span className="hidden sm:inline font-mono tabular-nums">RMX3241 · 360×800 dp</span>
           </div>
 
           <div
-            className="relative rounded-[40px] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.45)] ring-1 ring-black/15 dark:ring-white/15 shrink-0"
+            className="lg-rim-edge p-1 rounded-[42px] shadow-[0_26px_74px_rgba(0,0,0,0.5)] shrink-0"
             style={{
-              width: LOGICAL_WIDTH * zoom,
-              height: LOGICAL_HEIGHT * zoom,
+              background:
+                draft.themeMode === 'light'
+                  ? 'linear-gradient(155deg, rgba(255,255,255,0.75), rgba(203,213,225,0.5))'
+                  : 'linear-gradient(155deg, rgba(255,255,255,0.18), rgba(15,23,42,0.5))',
             }}
           >
             <div
+              className="relative rounded-[38px] overflow-hidden"
               style={{
-                width: LOGICAL_WIDTH,
-                height: LOGICAL_HEIGHT,
-                transform: `scale(${zoom})`,
-                transformOrigin: 'top left',
+                width: LOGICAL_WIDTH * zoom,
+                height: LOGICAL_HEIGHT * zoom,
               }}
             >
-              <SharedScreenRenderer
-                screen={activeScreen}
-                themeMode={draft.themeMode}
-                lowPerformanceMode={draft.lowPerformanceMode}
-                timeSec={playhead}
-                animateEnabled={true}
-                contact={previewContact}
-                editorMode={true}
-                selectedElementId={selectedId}
-                onSelectElement={handleSelectAndDrag}
-                onResizeStart={handleResizeStart}
-                onRotateStart={handleRotateStart}
-                snapGuides={snapGuides}
-              />
+              <div
+                style={{
+                  width: LOGICAL_WIDTH,
+                  height: LOGICAL_HEIGHT,
+                  transform: `scale(${zoom})`,
+                  transformOrigin: 'top left',
+                }}
+              >
+                <SharedScreenRenderer
+                  screen={activeScreen}
+                  themeMode={draft.themeMode}
+                  lowPerformanceMode={draft.lowPerformanceMode}
+                  timeSec={playhead}
+                  animateEnabled={true}
+                  contact={previewContact}
+                  editorMode={true}
+                  selectedElementId={selectedId}
+                  onSelectElement={handleSelectAndDrag}
+                  onResizeStart={handleResizeStart}
+                  onRotateStart={handleRotateStart}
+                  snapGuides={snapGuides}
+                />
+              </div>
             </div>
           </div>
         </main>
 
-        {/* Right: Contextual Properties Inspector */}
-        <aside className="w-full lg:w-80 shrink-0 flex flex-col bg-white dark:bg-[#0d131d] border-t lg:border-t-0 lg:border-l border-zinc-200 dark:border-zinc-800/90 max-h-[300px] lg:max-h-none">
-          <div className="flex items-center border-b border-zinc-200 dark:border-zinc-800 shrink-0">
-            {([
-              { id: 'element', label: 'Element' },
-              { id: 'screen', label: 'Background' },
-              { id: 'presets', label: 'Presets' },
-            ] as const).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setInspectorTab(tab.id)}
-                className={`flex-1 py-2.5 text-xs font-medium transition-colors border-b-2 ${
-                  inspectorTab === tab.id
-                    ? 'border-sky-500 text-sky-600 dark:text-sky-400'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+        {/* Desktop Right Properties Inspector */}
+        <LiquidGlassSurface
+          variant="frosted"
+          cornerRadius={22}
+          lowPerformanceMode={draft.lowPerformanceMode}
+          themeMode={draft.themeMode}
+          className="hidden lg:flex lg:flex-col w-80 shrink-0 overflow-hidden"
+        >
+          {renderInspectorContent()}
+        </LiquidGlassSurface>
 
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-4 text-xs">
-            {inspectorTab === 'element' && (
-              <>
-                {!selectedElement ? (
-                  <div className="py-10 text-center text-zinc-500">
-                    <Sliders size={20} className="mx-auto mb-2 opacity-40" />
-                    Tap any element on the phone canvas to edit its properties directly.
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-50">
-                          {selectedElement.label}
-                        </div>
-                        <div className="text-[11px] text-zinc-500 capitalize">
-                          {selectedElement.kind.replace('_', ' ')}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleDuplicateElement}
-                        className="h-7 px-2 rounded bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-[11px] font-medium"
-                      >
-                        Duplicate
-                      </button>
-                    </div>
-
-                    {/* Text / Subtext */}
-                    {(selectedElement.kind === 'dial_key' ||
-                      selectedElement.kind === 'button' ||
-                      selectedElement.kind === 'status' ||
-                      selectedElement.kind === 'label') && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="space-y-1">
-                          <span className="text-zinc-500">Label</span>
-                          <input
-                            type="text"
-                            value={selectedElement.text || ''}
-                            onChange={(e) => updateElement(selectedElement.id, { text: e.target.value })}
-                            className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs"
-                          />
-                        </label>
-                        {selectedElement.kind === 'dial_key' && (
-                          <label className="space-y-1">
-                            <span className="text-zinc-500">Sub-letters</span>
-                            <input
-                              type="text"
-                              value={selectedElement.subText || ''}
-                              onChange={(e) => updateElement(selectedElement.id, { subText: e.target.value })}
-                              className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs"
-                            />
-                          </label>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Geometry */}
-                    <div className="grid grid-cols-2 gap-2">
-                      {([
-                        { k: 'x', label: 'X (dp)' },
-                        { k: 'y', label: 'Y (dp)' },
-                        { k: 'width', label: 'Width' },
-                        { k: 'height', label: 'Height' },
-                      ] as const).map((f) => (
-                        <label key={f.k} className="space-y-1">
-                          <span className="text-zinc-500">{f.label}</span>
-                          <input
-                            type="number"
-                            value={Math.round(selectedElement[f.k])}
-                            onChange={(e) =>
-                              updateElement(selectedElement.id, {
-                                [f.k]: Math.max(f.k === 'width' || f.k === 'height' ? 20 : -80, Number(e.target.value)),
-                              })
-                            }
-                            className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 font-mono tabular-nums"
-                          />
-                        </label>
-                      ))}
-                    </div>
-
-                    {/* Rotation & Opacity */}
-                    <div className="space-y-2.5">
-                      <label className="block space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">Rotation</span>
-                          <span className="font-mono tabular-nums">{selectedElement.rotation}°</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-180}
-                          max={180}
-                          value={selectedElement.rotation}
-                          onChange={(e) => updateElement(selectedElement.id, { rotation: Number(e.target.value) }, false)}
-                          className="w-full accent-sky-500"
-                        />
-                      </label>
-                      <label className="block space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-zinc-500">Opacity</span>
-                          <span className="font-mono tabular-nums">{Math.round(selectedElement.opacity * 100)}%</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.1}
-                          max={1}
-                          step={0.02}
-                          value={selectedElement.opacity}
-                          onChange={(e) => updateElement(selectedElement.id, { opacity: Number(e.target.value) }, false)}
-                          className="w-full accent-sky-500"
-                        />
-                      </label>
-                    </div>
-
-                    {/* Shape & Surface */}
-                    <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <div className="text-zinc-500 font-medium">Shape & Material</div>
-                      <div className="grid grid-cols-4 gap-1">
-                        {SHAPE_OPTIONS.map((sh) => (
-                          <button
-                            key={sh}
-                            type="button"
-                            onClick={() => updateElement(selectedElement.id, { shape: sh })}
-                            className={`h-7 rounded capitalize text-[11px] font-medium border ${
-                              selectedElement.shape === sh
-                                ? 'bg-sky-500/15 border-sky-500 text-sky-600 dark:text-sky-300'
-                                : 'border-zinc-200 dark:border-zinc-700 text-zinc-500'
-                            }`}
-                          >
-                            {sh}
-                          </button>
-                        ))}
-                      </div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {SURFACE_OPTIONS.map((sf) => (
-                          <button
-                            key={sf.value}
-                            type="button"
-                            onClick={() => updateElement(selectedElement.id, { surfaceMode: sf.value })}
-                            className={`h-7 rounded text-[11px] font-medium border ${
-                              selectedElement.surfaceMode === sf.value
-                                ? 'bg-sky-500/15 border-sky-500 text-sky-600 dark:text-sky-300'
-                                : 'border-zinc-200 dark:border-zinc-700 text-zinc-500'
-                            }`}
-                          >
-                            {sf.label}
-                          </button>
-                        ))}
-                      </div>
-                      {selectedElement.shape === 'rounded' && (
-                        <label className="block space-y-1">
-                          <div className="flex justify-between">
-                            <span className="text-zinc-500">Corner radius</span>
-                            <span className="font-mono tabular-nums">{selectedElement.borderRadius}dp</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={60}
-                            value={selectedElement.borderRadius}
-                            onChange={(e) => updateElement(selectedElement.id, { borderRadius: Number(e.target.value) }, false)}
-                            className="w-full accent-sky-500"
-                          />
-                        </label>
-                      )}
-                    </div>
-
-                    {/* Typography */}
-                    <div className="space-y-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <div className="text-zinc-500 font-medium">Typography & Icon</div>
-                      <select
-                        value={selectedElement.fontFamily}
-                        onChange={(e) =>
-                          updateElement(selectedElement.id, { fontFamily: e.target.value as FontChoice })
-                        }
-                        className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700"
-                      >
-                        {FONT_OPTIONS.map((f) => (
-                          <option key={f} value={f}>
-                            {f}
-                          </option>
-                        ))}
-                      </select>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="space-y-1">
-                          <span className="text-zinc-500">Font size</span>
-                          <input
-                            type="number"
-                            min={9}
-                            max={56}
-                            value={selectedElement.fontSize}
-                            onChange={(e) => updateElement(selectedElement.id, { fontSize: Number(e.target.value) })}
-                            className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 font-mono tabular-nums"
-                          />
-                        </label>
-                        {selectedElement.kind === 'button' && (
-                          <label className="space-y-1">
-                            <span className="text-zinc-500">Icon</span>
-                            <select
-                              value={selectedElement.icon}
-                              onChange={(e) =>
-                                updateElement(selectedElement.id, { icon: e.target.value as IconChoice })
-                              }
-                              className="w-full h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700"
-                            >
-                              {ICON_OPTIONS.map((ic) => (
-                                <option key={ic} value={ic}>
-                                  {ic}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Colours */}
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <label className="space-y-1">
-                        <span className="text-zinc-500">Fill color</span>
-                        <input
-                          type="color"
-                          value={
-                            selectedElement.backgroundColor.startsWith('#')
-                              ? selectedElement.backgroundColor
-                              : '#1e293b'
-                          }
-                          onChange={(e) =>
-                            updateElement(selectedElement.id, { backgroundColor: e.target.value })
-                          }
-                          className="w-full h-8 rounded bg-transparent border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-zinc-500">Text / icon</span>
-                        <input
-                          type="color"
-                          value={
-                            selectedElement.textColor.startsWith('#')
-                              ? selectedElement.textColor
-                              : '#ffffff'
-                          }
-                          onChange={(e) => updateElement(selectedElement.id, { textColor: e.target.value })}
-                          className="w-full h-8 rounded bg-transparent border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-                        />
-                      </label>
-                    </div>
-
-                    {/* Reset / Delete */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                      <button
-                        type="button"
-                        onClick={handleDeleteElement}
-                        className="flex-1 h-8 rounded border border-red-500/30 text-red-500 hover:bg-red-500/10 text-xs font-medium"
-                      >
-                        Delete Layer
-                      </button>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-
-            {inspectorTab === 'screen' && (
-              <div className="space-y-4">
-                <div>
-                  <div className="text-zinc-500 font-medium mb-2">Wallpaper</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {WALLPAPERS.map((wp) => (
-                      <button
-                        key={wp.id}
-                        type="button"
-                        onClick={() =>
-                          commitDraft((next) => {
-                            next.screens[activeScreenId].background.type = wp.url ? 'wallpaper' : 'color';
-                            next.screens[activeScreenId].background.wallpaperUrl = wp.url;
-                            if (!wp.url) next.screens[activeScreenId].background.color = '#070b12';
-                            return next;
-                          })
-                        }
-                        className={`rounded-lg overflow-hidden border text-center transition-colors ${
-                          activeScreen.background.wallpaperUrl === wp.url
-                            ? 'border-sky-500 ring-1 ring-sky-500'
-                            : 'border-zinc-200 dark:border-zinc-700'
-                        }`}
-                      >
-                        <div className="h-16 bg-zinc-900">
-                          {wp.url ? (
-                            <img src={wp.url} alt={wp.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full bg-[#070b12]" />
-                          )}
-                        </div>
-                        <div className="py-1 text-[10px] font-medium truncate px-1">{wp.name}</div>
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    ref={wallpaperInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleWallpaperUpload}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => wallpaperInputRef.current?.click()}
-                    className="mt-2.5 w-full h-8 rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1.5"
-                  >
-                    <Upload size={13} />
-                    Import Custom Wallpaper
-                  </button>
-                </div>
-
-                <label className="block space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">Contrast scrim</span>
-                    <span className="font-mono tabular-nums">
-                      {Math.round(activeScreen.background.scrimOpacity * 100)}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={0.9}
-                    step={0.02}
-                    value={activeScreen.background.scrimOpacity}
-                    onChange={(e) =>
-                      commitDraft((next) => {
-                        next.screens[activeScreenId].background.scrimOpacity = Number(e.target.value);
-                        return next;
-                      }, false)
-                    }
-                    className="w-full accent-sky-500"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">Wallpaper blur</span>
-                    <span className="font-mono tabular-nums">{activeScreen.background.blur}px</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={24}
-                    step={1}
-                    value={activeScreen.background.blur}
-                    onChange={(e) =>
-                      commitDraft((next) => {
-                        next.screens[activeScreenId].background.blur = Number(e.target.value);
-                        return next;
-                      }, false)
-                    }
-                    className="w-full accent-sky-500"
-                  />
-                </label>
-
-                <label className="block space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-zinc-500">Timeline duration</span>
-                    <span className="font-mono tabular-nums">{activeScreen.duration.toFixed(1)}s</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.8}
-                    max={6}
-                    step={0.2}
-                    value={activeScreen.duration}
-                    onChange={(e) =>
-                      commitDraft((next) => {
-                        next.screens[activeScreenId].duration = Number(e.target.value);
-                        return next;
-                      })
-                    }
-                    className="w-full accent-sky-500"
-                  />
-                </label>
-
+        {/* Mobile Floating Tool Sheet Drawer (CapCut-style on small screens!) */}
+        {mobileSheet !== 'none' && (
+          <div className="lg:hidden absolute inset-x-0 bottom-0 z-40 max-h-[68%] flex flex-col lg-sheet-enter">
+            <LiquidGlassSurface
+              variant="elevated"
+              cornerRadius={26}
+              lowPerformanceMode={draft.lowPerformanceMode}
+              themeMode={draft.themeMode}
+              className="flex flex-col h-full overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-4 py-2 border-b border-white/10 shrink-0">
+                <span className="text-xs font-semibold capitalize">{mobileSheet}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    const fresh = createDefaultConfig().screens[activeScreenId];
-                    commitDraft((next) => {
-                      next.screens[activeScreenId] = fresh;
-                      return next;
-                    });
-                  }}
-                  className="w-full h-8 rounded-md border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1.5"
+                  onClick={() => setMobileSheet('none')}
+                  aria-label="Close panel"
+                  className="w-7 h-7 rounded-full hover:bg-white/10 flex items-center justify-center"
                 >
-                  <RotateCcw size={13} />
-                  Reset This Screen
+                  <X size={15} />
                 </button>
               </div>
-            )}
-
-            {inspectorTab === 'presets' && (
-              <div className="space-y-4">
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    placeholder="New preset name..."
-                    value={presetInput}
-                    onChange={(e) => setPresetInput(e.target.value)}
-                    className="flex-1 h-8 px-2 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!presetInput.trim()) return;
-                      const named = { ...structuredClone(draft), presetName: presetInput.trim() };
-                      onSavePreset(presetInput.trim(), named);
-                      setDraft(named);
-                      setPresetInput('');
-                    }}
-                    className="h-8 px-3 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium"
-                  >
-                    Save
-                  </button>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-zinc-500 font-medium">Built-in themes</div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cfg = createDefaultConfig();
-                        commitDraft(() => cfg);
-                        onApplyConfig(cfg, 'Restored Classic Liquid Glass.');
-                      }}
-                      className="h-9 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium"
-                    >
-                      Alpine Dusk
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cfg = createLightPresetConfig();
-                        commitDraft(() => cfg);
-                        onApplyConfig(cfg, 'Applied Mist Glass Daylight.');
-                      }}
-                      className="h-9 rounded-lg border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium"
-                    >
-                      Mist Glass
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="text-zinc-500 font-medium">Saved presets ({presets.length})</div>
-                  {presets.length === 0 ? (
-                    <div className="text-[11px] text-zinc-500 py-3">
-                      Save your current configuration as a reusable preset.
-                    </div>
-                  ) : (
-                    presets.map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const loaded = structuredClone(p.config);
-                            commitDraft(() => loaded);
-                            onApplyConfig(loaded, `Loaded preset "${p.name}".`);
-                          }}
-                          className="text-left min-w-0 flex-1"
-                        >
-                          <div className="font-medium truncate">{p.name}</div>
-                          <div className="text-[10px] text-zinc-500">{p.createdAt}</div>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeletePreset(p.id)}
-                          className="p-1 text-zinc-400 hover:text-red-500"
-                          aria-label="Delete preset"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
-                  <button
-                    type="button"
-                    onClick={() => downloadJsonFile(`${draft.presetName.toLowerCase().replace(/\s+/g, '-')}.json`, draft)}
-                    className="h-8 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1.5"
-                  >
-                    <Download size={12} />
-                    Export JSON
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-8 rounded border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-medium flex items-center justify-center gap-1.5"
-                  >
-                    <Upload size={12} />
-                    Import JSON
-                  </button>
-                  <input ref={fileInputRef} type="file" accept="application/json" className="hidden" onChange={handleImportJson} />
-                </div>
+              <div className="flex-1 min-h-[240px] max-h-[340px] overflow-hidden">
+                {mobileSheet === 'layers' && renderLayersContent()}
+                {mobileSheet === 'inspector' && renderInspectorContent()}
+                {mobileSheet === 'timeline' && renderTimelineContent()}
               </div>
-            )}
+            </LiquidGlassSurface>
           </div>
-        </aside>
+        )}
       </div>
 
-      {/* Bottom: Real Animation Timeline & Keyframe Editor */}
-      <section className="h-44 sm:h-48 shrink-0 bg-white dark:bg-[#0b1018] border-t border-zinc-200 dark:border-zinc-800 flex flex-col">
-        {/* Timeline Controls Row */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-1.5 border-b border-zinc-200 dark:border-zinc-800/80">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIsPlaying(false);
-                setPlayhead(0);
-              }}
-              aria-label="Restart timeline"
-              className="w-7 h-7 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center"
+      {/* Mobile Compact Bottom Studio Switcher */}
+      <div className="lg:hidden flex items-center gap-2 shrink-0">
+        {([
+          { id: 'layers', label: 'Layers', icon: Layers },
+          { id: 'inspector', label: 'Edit', icon: Sliders },
+          { id: 'timeline', label: 'Animate', icon: Film },
+        ] as const).map((tool) => {
+          const Icon = tool.icon;
+          const open = mobileSheet === tool.id;
+          return (
+            <GlassButton
+              key={tool.id}
+              variant={open ? 'tinted' : 'frosted'}
+              size="md"
+              onClick={() => setMobileSheet(open ? 'none' : tool.id)}
+              className="flex-1 h-10 rounded-2xl"
             >
-              <SkipBack size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsPlaying((p) => !p)}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="h-7 px-3 rounded-md bg-sky-600 hover:bg-sky-500 text-white text-xs font-medium flex items-center gap-1.5"
-            >
-              {isPlaying ? <Pause size={12} /> : <Play size={12} />}
-              {isPlaying ? 'Pause' : 'Play'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setLoopPlayback((l) => !l)}
-              className={`h-7 px-2 rounded text-[11px] font-medium ${
-                loopPlayback ? 'bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100' : 'text-zinc-500'
-              }`}
-            >
-              Loop
-            </button>
-            <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
-              {playhead.toFixed(2)}s / {activeScreen.duration.toFixed(2)}s
-            </span>
-          </div>
+              <Icon size={15} />
+              {tool.label}
+            </GlassButton>
+          );
+        })}
+      </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {selectedElement && (
-              <button
-                type="button"
-                onClick={handleAddKeyframe}
-                className="h-7 px-2.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-300 text-[11px] font-medium flex items-center gap-1"
-              >
-                <Plus size={12} />
-                Keyframe at {playhead.toFixed(2)}s
-              </button>
-            )}
-            {selectedKeyframe && (
-              <div className="flex items-center gap-1.5 text-[11px]">
-                <span className="text-zinc-500">Scale</span>
-                <input
-                  type="number"
-                  step={0.05}
-                  min={0.2}
-                  max={2.5}
-                  value={selectedKeyframe.scale}
-                  onChange={(e) => handleUpdateKeyframe({ scale: Number(e.target.value) })}
-                  className="w-12 h-6 px-1 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 font-mono tabular-nums"
-                />
-                <span className="text-zinc-500">ΔY</span>
-                <input
-                  type="number"
-                  value={selectedKeyframe.y}
-                  onChange={(e) => handleUpdateKeyframe({ y: Number(e.target.value) })}
-                  className="w-12 h-6 px-1 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 font-mono tabular-nums"
-                />
-                <span className="text-zinc-500">α</span>
-                <input
-                  type="number"
-                  step={0.1}
-                  min={0}
-                  max={1}
-                  value={selectedKeyframe.opacity}
-                  onChange={(e) => handleUpdateKeyframe({ opacity: Number(e.target.value) })}
-                  className="w-12 h-6 px-1 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 font-mono tabular-nums"
-                />
-                <select
-                  value={selectedKeyframe.easing}
-                  onChange={(e) => handleUpdateKeyframe({ easing: e.target.value as EasingType })}
-                  className="h-6 px-1.5 rounded bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700"
-                >
-                  {EASING_OPTIONS.map((ea) => (
-                    <option key={ea} value={ea}>
-                      {ea}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={handleDuplicateKeyframe}
-                  title="Duplicate keyframe"
-                  className="w-6 h-6 rounded hover:bg-zinc-200 dark:hover:bg-zinc-800 flex items-center justify-center"
-                >
-                  <Copy size={11} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteKeyframe}
-                  title="Delete keyframe"
-                  className="w-6 h-6 rounded hover:bg-red-500/15 text-red-500 flex items-center justify-center"
-                >
-                  <Trash2 size={11} />
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Tracks + Draggable Playhead */}
-        <div className="flex-1 min-h-0 flex overflow-hidden">
-          <div className="w-32 sm:w-44 shrink-0 border-r border-zinc-200 dark:border-zinc-800/80 overflow-y-auto text-[11px]">
-            <div className="h-6 px-2.5 flex items-center text-zinc-400 border-b border-zinc-200 dark:border-zinc-800/60">
-              Layer Track
-            </div>
-            {sortedLayers.map((el) => (
-              <button
-                key={el.id}
-                type="button"
-                onClick={() => {
-                  setSelectedId(el.id);
-                  setSelectedKfId(null);
-                }}
-                className={`w-full h-7 px-2.5 flex items-center justify-between text-left border-b border-zinc-100 dark:border-zinc-800/40 truncate ${
-                  selectedId === el.id
-                    ? 'bg-sky-500/12 text-sky-600 dark:text-sky-300 font-medium'
-                    : 'text-zinc-500 hover:bg-zinc-50 dark:hover:bg-white/[0.02]'
-                }`}
-              >
-                <span className="truncate">{el.label}</span>
-              </button>
-            ))}
-          </div>
-
-          <div
-            ref={timelineTrackRef}
-            onPointerDown={handleScrubStart}
-            className="flex-1 relative overflow-y-auto cursor-ew-resize select-none"
-          >
-            {/* Ruler */}
-            <div className="h-6 border-b border-zinc-200 dark:border-zinc-800/60 relative bg-zinc-50 dark:bg-zinc-950/60">
-              {[0, 0.25, 0.5, 0.75, 1].map((frac) => (
-                <div
-                  key={frac}
-                  className="absolute top-0 bottom-0 flex items-center text-[10px] font-mono tabular-nums text-zinc-400 pl-1 border-l border-zinc-300/60 dark:border-zinc-700/60"
-                  style={{ left: `${frac * 100}%` }}
-                >
-                  {(frac * activeScreen.duration).toFixed(1)}s
-                </div>
-              ))}
-            </div>
-
-            {/* Keyframe diamonds per layer */}
-            {sortedLayers.map((el) => (
-              <div
-                key={el.id}
-                className={`h-7 relative border-b border-zinc-100 dark:border-zinc-800/40 ${
-                  selectedId === el.id ? 'bg-sky-500/[0.06]' : ''
-                }`}
-              >
-                {/* Duration span bar when keyframes exist */}
-                {el.keyframes.length >= 2 && (
-                  <div
-                    className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-sky-500/25 pointer-events-none"
-                    style={{
-                      left: `${(Math.min(...el.keyframes.map((k) => k.time)) / activeScreen.duration) * 100}%`,
-                      width: `${
-                        ((Math.max(...el.keyframes.map((k) => k.time)) -
-                          Math.min(...el.keyframes.map((k) => k.time))) /
-                          activeScreen.duration) *
-                        100
-                      }%`,
-                    }}
-                  />
-                )}
-
-                {el.keyframes.map((kf) => {
-                  const pct = Math.max(0, Math.min(100, (kf.time / activeScreen.duration) * 100));
-                  const active = selectedKfId === kf.id;
-                  return (
-                    <button
-                      key={kf.id}
-                      type="button"
-                      title={`${el.label} · ${kf.time.toFixed(2)}s · ${kf.easing}`}
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelectedId(el.id);
-                        setSelectedKfId(kf.id);
-                        setPlayhead(kf.time);
-                      }}
-                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 rotate-45 border transition-transform ${
-                        active
-                          ? 'bg-sky-400 border-white scale-125 z-20'
-                          : 'bg-amber-400 border-amber-900/50 hover:scale-125 z-10'
-                      }`}
-                      style={{ left: `${pct}%` }}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-
-            {/* Vertical Playhead Line */}
-            <div
-              className="absolute top-0 bottom-0 w-px bg-red-500 pointer-events-none z-30"
-              style={{ left: `${Math.max(0, Math.min(100, (playhead / activeScreen.duration) * 100))}%` }}
-            >
-              <div className="w-2.5 h-2.5 -ml-[4.5px] bg-red-500 rounded-b-xs" />
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Desktop Bottom Keyframe Animation Timeline */}
+      <LiquidGlassSurface
+        variant="frosted"
+        cornerRadius={22}
+        lowPerformanceMode={draft.lowPerformanceMode}
+        themeMode={draft.themeMode}
+        className="hidden lg:flex lg:flex-col h-44 shrink-0 overflow-hidden"
+      >
+        {renderTimelineContent()}
+      </LiquidGlassSurface>
     </div>
   );
 }

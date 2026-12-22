@@ -97,12 +97,12 @@ export function LiveCallOverlay({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] bg-black/82 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[110] bg-black/84 backdrop-blur-md flex items-center justify-center p-4 lg-sheet-enter">
       <div className="absolute top-4 right-4 flex items-center gap-2 z-[115]">
         <button
           type="button"
           onClick={onMinimizeToIsland}
-          className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-medium flex items-center gap-1.5 border border-white/15 whitespace-nowrap shrink-0"
+          className="lg-rim-edge lg-mat-clear lg-spring-press h-9 px-3.5 rounded-full text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
         >
           <Minimize2 size={14} />
           Switch to Island
@@ -111,45 +111,52 @@ export function LiveCallOverlay({
           type="button"
           onClick={onEnd}
           aria-label="Close call screen"
-          className="w-9 h-9 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center border border-white/15"
+          className="lg-rim-edge lg-mat-clear lg-spring-press w-9 h-9 rounded-full text-white flex items-center justify-center"
         >
           <X size={16} />
         </button>
       </div>
 
       <div
-        className="relative rounded-[42px] overflow-hidden shadow-[0_30px_90px_rgba(0,0,0,0.65)] ring-1 ring-white/20 shrink-0"
+        className="lg-rim-edge p-[5px] rounded-[46px] shadow-[0_32px_96px_rgba(0,0,0,0.72)] shrink-0"
         style={{
-          width: LOGICAL_WIDTH * scale,
-          height: LOGICAL_HEIGHT * scale,
+          background: 'linear-gradient(155deg, rgba(255,255,255,0.22), rgba(15,23,42,0.55))',
         }}
       >
         <div
+          className="relative rounded-[41px] overflow-hidden"
           style={{
-            width: LOGICAL_WIDTH,
-            height: LOGICAL_HEIGHT,
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
+            width: LOGICAL_WIDTH * scale,
+            height: LOGICAL_HEIGHT * scale,
           }}
         >
-          <SharedScreenRenderer
-            screen={screen}
-            themeMode={config.themeMode}
-            lowPerformanceMode={config.lowPerformanceMode}
-            timeSec={animTime}
-            animateEnabled={!config.lowPerformanceMode}
-            contact={contact}
-            dialedNumber={number}
-            callStatusText={statusText}
-            callDurationSec={durationSec}
-            activeSim={activeSim}
-            callControls={callControls}
-            onCallAction={handleAction}
-          />
+          <div
+            style={{
+              width: LOGICAL_WIDTH,
+              height: LOGICAL_HEIGHT,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            <SharedScreenRenderer
+              screen={screen}
+              themeMode={config.themeMode}
+              lowPerformanceMode={config.lowPerformanceMode}
+              timeSec={animTime}
+              animateEnabled={!config.lowPerformanceMode}
+              contact={contact}
+              dialedNumber={number}
+              callStatusText={statusText}
+              callDurationSec={durationSec}
+              activeSim={activeSim}
+              callControls={callControls}
+              onCallAction={handleAction}
+            />
+          </div>
         </div>
       </div>
 
-      <div className="hidden md:flex absolute bottom-5 left-1/2 -translate-x-1/2 items-center gap-3 text-xs text-slate-300">
+      <div className="hidden md:flex absolute bottom-5 left-1/2 -translate-x-1/2 items-center gap-3 text-xs text-slate-300/85">
         <span>Active layout: {config.presetName}</span>
         <span aria-hidden="true">·</span>
         <span className="tabular-nums">Clock: {animTime.toFixed(2)}s / {screen.duration.toFixed(2)}s</span>

@@ -32,6 +32,7 @@ import { SimSystemView } from './components/SimSystemView';
 import { LiveCallOverlay } from './components/LiveCallOverlay';
 import { DynamicIslandCall } from './components/DynamicIslandCall';
 import { ActiveCallControlsState } from './components/SharedScreenRenderer';
+import { GlassAmbientBackdrop, GlassButton, LiquidGlassSurface } from './components/GlassUI';
 
 type NavTab = 'dialer' | 'contacts' | 'recents' | 'customise' | 'system';
 
@@ -91,7 +92,6 @@ export default function App() {
   const [routeError, setRouteError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Persist all user state locally
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(config));
@@ -124,14 +124,16 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.checklist, JSON.stringify(checklist));
   }, [checklist]);
 
-  // Sync Tailwind v4 class-based dark mode with config.themeMode
+  // Sync Tailwind v4 class-based dark mode and low-performance profile class
   useEffect(() => {
     const root = document.documentElement;
     if (config.themeMode === 'dark') root.classList.add('dark');
     else root.classList.remove('dark');
-  }, [config.themeMode]);
 
-  // Live call timer for ongoing calls & automatic outgoing->ongoing transition
+    if (config.lowPerformanceMode) root.classList.add('low-perf');
+    else root.classList.remove('low-perf');
+  }, [config.themeMode, config.lowPerformanceMode]);
+
   useEffect(() => {
     if (!activeCall) return;
     if (activeCall.phase === 'outgoing') {
@@ -160,7 +162,6 @@ export default function App() {
     [simPolicy, sims]
   );
 
-  // Unified outgoing call launcher — single central router
   const launchCallWithSim = (
     number: string,
     name: string,
@@ -218,7 +219,7 @@ export default function App() {
     const simSlot = sims.find((s) => s.id === incomingSim) || sims[0];
     setActiveCall({
       phase: 'incoming',
-      surface: config.presentationMode, // STRICTLY obeys user mode — never flashes Island when Full-Screen selected
+      surface: config.presentationMode,
       contact,
       number: contact.number,
       sim: simSlot,
@@ -235,8 +236,7 @@ export default function App() {
       contactId: activeCall.contact?.id,
       name: activeCall.contact?.name || activeCall.number,
       number: activeCall.number,
-      direction:
-        activeCall.phase === 'incoming' || missed ? 'missed' : activeCall.phase === 'ongoing' ? 'outgoing' : 'outgoing',
+      direction: activeCall.phase === 'incoming' || missed ? 'missed' : 'outgoing',
       timestamp: 'Just now',
       durationSec: activeCall.durationSec,
       simUsed: activeCall.sim?.id || 'sim1',
@@ -342,67 +342,89 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-zinc-50 dark:bg-[#090d14] text-zinc-900 dark:text-zinc-100 pb-16 md:pb-0">
-      {/* Clean 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 h-[61px] bg-white/88 dark:bg-[#090d14]/88 backdrop-blur-md border-b border-zinc-200 dark:border-zinc-800/80 px-4 sm:px-6 flex items-center justify-between gap-8">
-        {/* Zone 1: Brand Wordmark */}
-        <button
-          type="button"
-          onClick={() => setActiveTab('dialer')}
-          className="text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 whitespace-nowrap shrink-0"
-          style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+    <div className="min-h-screen flex flex-col text-zinc-900 dark:text-zinc-100 pb-20 md:pb-0 relative">
+      {/* Unified optical glass caustic backdrop */}
+      <GlassAmbientBackdrop
+        themeMode={config.themeMode}
+        lowPerformanceMode={config.lowPerformanceMode}
+      />
+
+      {/* Clean 3-Zone Floating Liquid Glass Header */}
+      <header className="sticky top-0 z-40 px-3 sm:px-6 pt-3 pb-1 pt-safe">
+        <LiquidGlassSurface
+          variant="frosted"
+          cornerRadius={20}
+          lowPerformanceMode={config.lowPerformanceMode}
+          themeMode={config.themeMode}
+          className="h-[54px] max-w-7xl mx-auto px-4 sm:px-5 flex items-center justify-between gap-8"
         >
-          Dialer 2.0
-        </button>
-
-        {/* Zone 2: Primary Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium" aria-label="Primary navigation">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
-                  active
-                    ? 'text-zinc-900 dark:text-white border-sky-500'
-                    : 'text-zinc-500 dark:text-zinc-400 border-transparent hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center shrink-0">
+          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
+            onClick={() => setActiveTab('dialer')}
+            className="text-lg font-semibold tracking-tight text-zinc-950 dark:text-white whitespace-nowrap shrink-0"
+            style={{ fontFamily: '"Plus Jakarta Sans", sans-serif' }}
+          >
+            Dialer 2.0
+          </button>
+
+          {/* Zone 2: Primary Nav Links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium" aria-label="Primary navigation">
+            {navItems.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`py-1.5 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+                    active
+                      ? 'text-zinc-950 dark:text-white border-sky-400'
+                      : 'text-zinc-600 dark:text-zinc-300/75 border-transparent hover:text-zinc-950 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single Primary Action */}
+          <GlassButton
+            variant="tinted"
+            size="sm"
             onClick={() => handleTriggerIncoming(contacts[0], 'sim1')}
-            className="h-9 px-4 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            lowPerformanceMode={config.lowPerformanceMode}
+            className="rounded-xl px-4 h-9"
           >
             Test Incoming
-          </button>
-        </div>
+          </GlassButton>
+        </LiquidGlassSurface>
       </header>
 
-      {/* Explicit SIM Routing Error Banner (Zero silent SIM 1 fallback!) */}
+      {/* Explicit SIM Routing Error Banner */}
       {routeError && (
-        <div className="bg-red-500/12 border-b border-red-500/30 px-4 py-2.5 flex items-center justify-between gap-3 text-sm text-red-700 dark:text-red-300">
-          <div className="flex items-center gap-2">
-            <AlertCircle size={16} className="shrink-0" />
-            <span>{routeError}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setRouteError(null)}
-            aria-label="Dismiss error"
-            className="p-1 hover:bg-red-500/20 rounded"
+        <div className="max-w-5xl mx-auto w-full px-3 sm:px-6 pt-3">
+          <LiquidGlassSurface
+            variant="danger"
+            cornerRadius={16}
+            lowPerformanceMode={config.lowPerformanceMode}
+            themeMode={config.themeMode}
+            className="px-4 py-2.5 flex items-center justify-between gap-3 text-sm text-white"
           >
-            <X size={15} />
-          </button>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertCircle size={16} className="shrink-0" />
+              <span className="truncate sm:whitespace-normal">{routeError}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRouteError(null)}
+              aria-label="Dismiss error"
+              className="p-1 hover:bg-white/15 rounded-lg shrink-0"
+            >
+              <X size={15} />
+            </button>
+          </LiquidGlassSurface>
         </div>
       )}
 
@@ -425,6 +447,8 @@ export default function App() {
         {activeTab === 'contacts' && (
           <ContactsView
             contacts={contacts}
+            themeMode={config.themeMode}
+            lowPerformanceMode={config.lowPerformanceMode}
             onCall={(number, name, entryPoint, contact) => handlePlaceCall(number, name, entryPoint, contact)}
             onToggleFavorite={handleToggleFavorite}
             onAddContact={handleAddContact}
@@ -435,6 +459,8 @@ export default function App() {
           <RecentsView
             records={records}
             contacts={contacts}
+            themeMode={config.themeMode}
+            lowPerformanceMode={config.lowPerformanceMode}
             onCallback={(number, name, entryPoint, contact, incomingSim) =>
               handlePlaceCall(number, name, entryPoint, contact, incomingSim)
             }
@@ -463,7 +489,7 @@ export default function App() {
             sampleContact={contacts[0]}
             onSetSimPolicy={(p) => {
               setSimPolicy(p);
-              showToast(`Central default SIM policy set to ${p === 'ask' ? 'Ask Every Time' : p.toUpperCase()}.`);
+              showToast(`Default SIM policy set to ${p === 'ask' ? 'Ask Every Time' : p.toUpperCase()}.`);
             }}
             onToggleSimAvailable={(simId) => {
               setSims((prev) => prev.map((s) => (s.id === simId ? { ...s, available: !s.available } : s)));
@@ -474,7 +500,7 @@ export default function App() {
             }}
             onSetLowPerf={(enabled) => {
               setConfig((prev) => ({ ...prev, lowPerformanceMode: enabled }));
-              showToast(enabled ? 'Low-performance mode enabled.' : 'Standard Liquid Glass rendering enabled.');
+              showToast(enabled ? 'Low-performance mode enabled.' : 'Liquid Glass refraction enabled.');
             }}
             onSetThemeMode={(mode) => setConfig((prev) => ({ ...prev, themeMode: mode }))}
             onToggleChecklist={(id) =>
@@ -488,73 +514,95 @@ export default function App() {
         )}
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Floating Mobile Liquid Glass Dock (respects safe-area & <= 15% height) */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/92 dark:bg-[#090d14]/92 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-5"
+        className="md:hidden fixed bottom-2.5 left-3 right-3 z-40 pb-safe pointer-events-none"
         aria-label="Mobile navigation"
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 min-h-[44px] ${
-                active ? 'text-sky-600 dark:text-sky-400' : 'text-zinc-500 dark:text-zinc-400'
-              }`}
-            >
-              <Icon size={18} />
-              <span className="text-[10px] font-medium truncate max-w-[68px]">
-                {item.id === 'customise' ? 'Customise' : item.id === 'system' ? 'SIM' : item.label}
-              </span>
-            </button>
-          );
-        })}
+        <LiquidGlassSurface
+          variant="elevated"
+          cornerRadius={28}
+          lowPerformanceMode={config.lowPerformanceMode}
+          themeMode={config.themeMode}
+          className="pointer-events-auto h-[60px] grid grid-cols-5 px-1.5"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`lg-spring-press relative flex flex-col items-center justify-center gap-0.5 rounded-2xl my-1 transition-colors ${
+                  active
+                    ? 'lg-rim-edge lg-mat-clear text-sky-600 dark:text-white'
+                    : 'text-zinc-600 dark:text-zinc-400'
+                }`}
+              >
+                <Icon size={18} />
+                <span className="text-[10px] font-medium truncate max-w-[60px]">
+                  {item.id === 'customise' ? 'Editor' : item.id === 'system' ? 'SIM' : item.label}
+                </span>
+              </button>
+            );
+          })}
+        </LiquidGlassSurface>
       </nav>
 
-      {/* Ask Every Time SIM Picker Dialog */}
+      {/* Ask Every Time Glass Dialog */}
       {pendingPrompt && (
-        <div className="fixed inset-0 z-[130] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#111722] border border-zinc-200 dark:border-zinc-800 p-5 shadow-2xl space-y-4">
-            <div>
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">Choose SIM to call</h3>
-              <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-                {pendingPrompt.name} · {pendingPrompt.entryPoint}
-              </p>
-            </div>
-            <div className="space-y-2">
-              {sims.map((slot) => (
-                <button
-                  key={slot.id}
-                  type="button"
-                  disabled={!slot.available}
-                  onClick={() => handleSelectPromptSim(slot.id)}
-                  className="w-full p-3 rounded-xl border border-zinc-200 dark:border-zinc-700 hover:border-sky-500 disabled:opacity-40 text-left flex items-center justify-between transition-colors"
-                >
-                  <div>
-                    <div className="text-sm font-medium">
-                      {slot.label} · {slot.carrier}
+        <div className="fixed inset-0 z-[130] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4">
+          <LiquidGlassSurface
+            variant="elevated"
+            cornerRadius={28}
+            lowPerformanceMode={config.lowPerformanceMode}
+            themeMode={config.themeMode}
+            className="w-full max-w-sm p-5 lg-sheet-enter"
+          >
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-base font-semibold text-zinc-950 dark:text-white">Choose SIM to call</h3>
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-300/80">
+                  {pendingPrompt.name} · {pendingPrompt.entryPoint}
+                </p>
+              </div>
+              <div className="space-y-2">
+                {sims.map((slot) => (
+                  <button
+                    key={slot.id}
+                    type="button"
+                    disabled={!slot.available}
+                    onClick={() => handleSelectPromptSim(slot.id)}
+                    className="lg-rim-edge lg-mat-clear lg-spring-press w-full p-3.5 rounded-2xl disabled:opacity-40 text-left flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="text-sm font-semibold text-zinc-950 dark:text-white">
+                        {slot.label} · {slot.carrier}
+                      </div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-300/75 font-mono tabular-nums">
+                        {slot.number}
+                      </div>
                     </div>
-                    <div className="text-xs text-zinc-500 font-mono tabular-nums">{slot.number}</div>
-                  </div>
-                  <span className="text-xs text-zinc-500">{slot.available ? slot.network : 'Unavailable'}</span>
-                </button>
-              ))}
+                    <span className="text-xs text-zinc-500 dark:text-zinc-300/80">
+                      {slot.available ? slot.network : 'Unavailable'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <GlassButton
+                variant="clear"
+                onClick={() => setPendingPrompt(null)}
+                className="w-full h-10 rounded-xl"
+              >
+                Cancel
+              </GlassButton>
             </div>
-            <button
-              type="button"
-              onClick={() => setPendingPrompt(null)}
-              className="w-full h-9 rounded-lg border border-zinc-300 dark:border-zinc-700 text-xs font-medium"
-            >
-              Cancel
-            </button>
-          </div>
+          </LiquidGlassSurface>
         </div>
       )}
 
-      {/* Active Call: Strictly renders Full-Screen OR Dynamic Island per user mode */}
+      {/* Active Call: Strictly Full-Screen OR Dynamic Island per user mode */}
       {activeCall && activeCall.surface === 'fullscreen' && (
         <LiveCallOverlay
           config={config}
@@ -607,13 +655,18 @@ export default function App() {
         />
       )}
 
-      {/* Subtle Toast */}
+      {/* Floating Glass Toast */}
       {toast && (
-        <div
-          role="status"
-          className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[140] px-4 py-2.5 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium shadow-xl whitespace-nowrap"
-        >
-          {toast}
+        <div role="status" className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-[140] lg-sheet-enter">
+          <LiquidGlassSurface
+            variant="elevated"
+            cornerRadius={999}
+            lowPerformanceMode={config.lowPerformanceMode}
+            themeMode={config.themeMode}
+            className="px-4 py-2.5 text-xs font-medium text-zinc-950 dark:text-white whitespace-nowrap"
+          >
+            {toast}
+          </LiquidGlassSurface>
         </div>
       )}
     </div>
