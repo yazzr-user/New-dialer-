@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 enum class PerformanceProfile {
     STANDARD,
     BALANCED,
-    LOW_RAM
+    LOW_RAM,
+    GAMING
 }
 
 @Serializable
@@ -118,6 +119,8 @@ data class FontStyleSpec(
     val shadowRadius: Float = 0f,
     val shadowColorHex: String = "#80000000",
     val outlineColorHex: String? = null,
+    val strokeWidthDp: Float = 0f,
+    val textBgHex: String? = null,
     val gradientEndHex: String? = null,
     val opacity: Float = 1f
 )
@@ -125,6 +128,8 @@ data class FontStyleSpec(
 @Serializable
 data class AnimationSlotSpec(
     val presetId: String = "none",
+    val inPresetId: String = "none",
+    val outPresetId: String = "none",
     val durationSec: Float = 0.7f,
     val delaySec: Float = 0f,
     val speed: Float = 1f,
@@ -191,6 +196,7 @@ data class ElementSpec(
     val height: Float,
     val rotation: Float = 0f,
     val paddingDp: Float = 0f,
+    val marginDp: Float = 0f,
     val opacity: Float = 1f,
     val zIndex: Int = 10,
     val visible: Boolean = true,
@@ -261,7 +267,7 @@ data class SoundHapticSpec(
 
 @Serializable
 data class DialerLayoutConfig(
-    val version: Int = 3,
+    val version: Int = 4,
     val themeId: String = "theme_obsidian_classic",
     val presetName: String = "Obsidian Classic",
     val darkTheme: Boolean = true,
@@ -276,6 +282,7 @@ data class DialerLayoutConfig(
     val globalFontFamilyId: String = "system",
     val palette: GlobalThemePalette = GlobalThemePalette(),
     val soundHaptic: SoundHapticSpec = SoundHapticSpec(),
+    val screenBackgrounds: Map<String, BackgroundSpec> = emptyMap(),
     val screens: Map<ScreenType, ScreenLayoutSpec>
 )
 

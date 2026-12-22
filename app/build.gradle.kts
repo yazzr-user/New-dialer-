@@ -13,8 +13,8 @@ android {
         applicationId = "com.sonic.dialer2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 200
-        versionName = "2.0.0"
+        versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 300
+        versionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() } ?: "3.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -22,10 +22,36 @@ android {
         }
     }
 
+    val updateKsPath = project.findProperty("updateKeystorePath") as String?
+    val updateKsPass = project.findProperty("updateKeystorePassword") as String?
+    val updateKeyAlias = project.findProperty("updateKeyAlias") as String?
+    val updateKeyPass = project.findProperty("updateKeyPassword") as String?
+    val hasPersistentSigning = !updateKsPath.isNullOrBlank() &&
+        !updateKsPass.isNullOrBlank() &&
+        !updateKeyAlias.isNullOrBlank() &&
+        !updateKeyPass.isNullOrBlank() &&
+        file(updateKsPath).exists()
+
+    signingConfigs {
+        if (hasPersistentSigning) {
+            create("persistentUpdate") {
+                storeFile = file(updateKsPath!!)
+                storePassword = updateKsPass
+                keyAlias = updateKeyAlias
+                keyPassword = updateKeyPass
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistentUpdate")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -34,6 +60,9 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
+            if (hasPersistentSigning) {
+                signingConfig = signingConfigs.getByName("persistentUpdate")
+            }
         }
     }
 

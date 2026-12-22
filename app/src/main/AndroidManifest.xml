@@ -17,6 +17,18 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        xmlns:tools="http://schemas.android.com/tools"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <uses-feature
         android:name="android.hardware.telephony"
@@ -103,8 +115,21 @@
                 <action android:name="com.sonic.dialer2.ACTION_ANSWER" />
                 <action android:name="com.sonic.dialer2.ACTION_DECLINE" />
                 <action android:name="com.sonic.dialer2.ACTION_HANGUP" />
+                <action android:name="com.sonic.dialer2.ACTION_TOGGLE_SPEAKER" />
+                <action android:name="com.sonic.dialer2.ACTION_TOGGLE_MUTE" />
+                <action android:name="com.sonic.dialer2.ACTION_HEADSUP_DISMISSED" />
                 <action android:name="com.sonic.dialer2.ACTION_CALLBACK" />
             </intent-filter>
         </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

@@ -30,11 +30,17 @@ class SonicInCallService : InCallService() {
         call.registerCallback(callCallback)
         CallStateRepository.addCall(call)
 
-        val state = CallStateRepository.getCallStateCompat(call)
-        updateNotificationOrScreen(call, state)
-
         val app = application as DialerApplication
-        val shouldOpenFullScreen = state != Call.STATE_RINGING || app.layoutStorage.config.value.fullScreenIncoming
+        val state = CallStateRepository.getCallStateCompat(call)
+        val suppressFullScreen = state == Call.STATE_RINGING && app.gamingMode.shouldSuppressFullScreenIncoming()
+
+        updateNotificationOrScreen(call, state, suppressFullScreen)
+
+        val shouldOpenFullScreen = when {
+            suppressFullScreen -> false
+            state != Call.STATE_RINGING -> true
+            else -> app.layoutStorage.config.value.fullScreenIncoming
+        }
         if (shouldOpenFullScreen) {
             val intent = Intent(this, InCallActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -50,6 +56,7 @@ class SonicInCallService : InCallService() {
 
         if (CallStateRepository.activeCallsCount() == 0) {
             val app = application as DialerApplication
+            app.gamingMode.clearIncomingGamingSession()
             app.callNotifications.cancelActiveCallNotification()
         }
     }
@@ -59,6 +66,17 @@ class SonicInCallService : InCallService() {
         @Suppress("DEPRECATION")
         super.onCallAudioStateChanged(audioState)
         CallStateRepository.onAudioStateChanged(audioState)
+        val snap = CallStateRepository.primaryCall.value ?: return
+        if (snap.state == Call.STATE_ACTIVE || snap.state == Call.STATE_DIALING || snap.state == Call.STATE_HOLDING) {
+            val app = application as DialerApplication
+            app.callNotifications.showOngoingCallNotification(
+                name = snap.displayName.ifBlank { snap.number },
+                number = snap.number,
+                isSpeakerOn = snap.isSpeakerOn,
+                isMuted = snap.isMuted,
+                gamingMode = app.gamingMode.shouldKeepGameForegroundOnAnswer()
+            )
+        }
     }
 
     override fun onDestroy() {
@@ -66,22 +84,41 @@ class SonicInCallService : InCallService() {
         super.onDestroy()
     }
 
-    private fun updateNotificationOrScreen(call: Call, state: Int) {
+    private fun updateNotificationOrScreen(
+        call: Call,
+        state: Int,
+        suppressFullScreenOverride: Boolean? = null
+    ) {
         val app = application as DialerApplication
         val number = call.details?.handle?.schemeSpecificPart.orEmpty()
         val displayName = call.details?.callerDisplayName?.takeIf { it.isNotBlank() } ?: number
+        val snap = CallStateRepository.primaryCall.value
+
         when (state) {
             Call.STATE_RINGING -> {
-                app.callNotifications.showIncomingCallNotification(displayName, number)
+                val gamingSuppress = suppressFullScreenOverride ?: app.gamingMode.shouldSuppressFullScreenIncoming()
+                if (gamingSuppress) {
+                    app.callNotifications.showGamingIncomingHeadsUp(displayName, number)
+                } else {
+                    app.callNotifications.showIncomingCallNotification(displayName, number)
+                }
             }
             Call.STATE_ACTIVE, Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_HOLDING -> {
-                app.callNotifications.showOngoingCallNotification(displayName, number)
+                val gamingOngoing = app.gamingMode.shouldKeepGameForegroundOnAnswer()
+                app.callNotifications.showOngoingCallNotification(
+                    name = displayName,
+                    number = number,
+                    isSpeakerOn = snap?.isSpeakerOn ?: false,
+                    isMuted = snap?.isMuted ?: false,
+                    gamingMode = gamingOngoing
+                )
             }
             Call.STATE_DISCONNECTED -> {
                 val disconnectCode = call.details?.disconnectCause?.code
                 if (disconnectCode == android.telecom.DisconnectCause.MISSED) {
                     app.callNotifications.showMissedCallNotification(displayName, number)
                 }
+                app.gamingMode.clearIncomingGamingSession()
                 app.callNotifications.cancelActiveCallNotification()
             }
         }

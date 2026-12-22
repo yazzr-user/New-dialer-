@@ -73,8 +73,10 @@ import com.sonic.dialer2.telecom.CallEntryPoint
 import com.sonic.dialer2.telecom.CallRouteResult
 import com.sonic.dialer2.telecom.DialerRoleManager
 import com.sonic.dialer2.telecom.SimPolicy
+import com.sonic.dialer2.data.PerformanceProfile
 import com.sonic.dialer2.ui.editor.CustomiseCentreScreen
 import com.sonic.dialer2.ui.home.DialerHomeScreen
+import com.sonic.dialer2.ui.shared.ReusableBackgroundLayer
 import com.sonic.dialer2.ui.theme.Dialer2Theme
 import com.sonic.dialer2.ui.theme.liquidGlassSurface
 import com.sonic.dialer2.ui.theme.parseHexColor
@@ -248,6 +250,19 @@ class MainActivity : ComponentActivity() {
                                 val filtered = contacts.filter {
                                     search.isBlank() || it.name.contains(search, true) || it.number.contains(search)
                                 }
+                                val contactsBg = config.screenBackgrounds["CONTACTS"] ?: config.screenBackgrounds["MAIN"]
+                                val allowBlur = !config.lowPerformanceMode &&
+                                    config.performanceProfile != PerformanceProfile.LOW_RAM &&
+                                    config.performanceProfile != PerformanceProfile.GAMING &&
+                                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                                Box(Modifier.fillMaxSize()) {
+                                    if (contactsBg != null) {
+                                        ReusableBackgroundLayer(
+                                            bg = contactsBg,
+                                            darkTheme = config.darkTheme,
+                                            allowBlur = allowBlur
+                                        )
+                                    }
                                 Column(Modifier.fillMaxSize().padding(14.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
@@ -321,6 +336,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
+                                }
                                 }
                             }
 

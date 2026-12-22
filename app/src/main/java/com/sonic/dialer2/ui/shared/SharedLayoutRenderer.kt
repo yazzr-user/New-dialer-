@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -176,12 +177,17 @@ fun SharedLayoutRenderer(
     showGrid: Boolean = false,
     showSafeGuides: Boolean = false,
     snapToGrid: Boolean = true,
+    canvasZoom: Float = 1f,
+    canvasPanOffset: Offset = Offset.Zero,
     selectedElementId: String? = null,
+    selectedIds: Set<String> = emptySet(),
     onSelectElement: (String) -> Unit = {},
     onDragStart: () -> Unit = {},
     onDragElement: (String, Float, Float) -> Unit = { _, _, _ -> },
     onResizeElement: (String, Float, Float) -> Unit = { _, _, _ -> },
-    onRotateElement: (String, Float) -> Unit = { _, _ -> }
+    onRotateElement: (String, Float) -> Unit = { _, _ -> },
+    onCanvasTransform: (zoomFactor: Float, panDelta: Offset) -> Unit = { _, _ -> },
+    onElementTransform: (String, Float, Float, Offset) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -190,19 +196,31 @@ fun SharedLayoutRenderer(
             Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
         }.getOrDefault(1f)
     }
-    val effectiveLow = lowPerformanceMode || performanceProfile == PerformanceProfile.LOW_RAM
+    val effectiveLow = lowPerformanceMode || performanceProfile == PerformanceProfile.LOW_RAM || performanceProfile == PerformanceProfile.GAMING
     val animationsEnabled = !effectiveLow && !reducedMotion && sysScale > 0.05f
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(if (showBackground) parseHexColor(screen.background.colorHex, Color(0xFF05080F)) else Color.Transparent)
+            .let { m ->
+                if (editorMode) {
+                    m.pointerInput(Unit) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                onCanvasTransform(zoom, pan)
+                            }
+                        }
+                    }
+                } else m
+            }
     ) {
         val maxW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val maxH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val unitScale = minOf(maxW / LOGICAL_W, maxH / LOGICAL_H).coerceAtLeast(0.1f)
-        val originX = (maxW - LOGICAL_W * unitScale) / 2f
-        val originY = (maxH - LOGICAL_H * unitScale) / 2f
+        val baseUnitScale = minOf(maxW / LOGICAL_W, maxH / LOGICAL_H).coerceAtLeast(0.1f)
+        val unitScale = baseUnitScale * (if (editorMode) canvasZoom.coerceIn(0.6f, 2.5f) else 1f)
+        val originX = (maxW - LOGICAL_W * unitScale) / 2f + (if (editorMode) canvasPanOffset.x else 0f)
+        val originY = (maxH - LOGICAL_H * unitScale) / 2f + (if (editorMode) canvasPanOffset.y else 0f)
 
         if (showBackground) {
             RenderScreenBackground(
@@ -277,7 +295,7 @@ fun SharedLayoutRenderer(
                 ShapeKind.SQUARE -> RoundedCornerShape(0.dp)
                 ShapeKind.ROUNDED -> RoundedCornerShape(dpCorner)
             }
-            val selected = editorMode && selectedElementId == el.id
+            val selected = editorMode && (selectedElementId == el.id || el.id in selectedIds)
             val baseColor = parseHexColor(motion.colorHexOverride ?: el.backgroundHex, Color(0x22FFFFFF))
             val textColor = parseHexColor(el.textHex, if (darkTheme) Color.White else Color(0xFF0F172A))
             val borderColor = parseHexColor(el.borderColorHex, Color(0x40FFFFFF))
@@ -370,16 +388,14 @@ fun SharedLayoutRenderer(
                             .clickable { onSelectElement(el.id) }
                             .pointerInput(el.id, el.locked, unitScale, snapToGrid) {
                                 if (!el.locked) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            onSelectElement(el.id)
-                                            onDragStart()
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            onDragElement(el.id, dragAmount.x / unitScale, dragAmount.y / unitScale)
+                                    detectTransformGestures { _, pan, zoom, rotation ->
+                                        onSelectElement(el.id)
+                                        if (zoom != 1f || rotation != 0f) {
+                                            onElementTransform(el.id, zoom, rotation, Offset(pan.x / unitScale, pan.y / unitScale))
+                                        } else if (pan != Offset.Zero) {
+                                            onDragElement(el.id, pan.x / unitScale, pan.y / unitScale)
                                         }
-                                    )
+                                    }
                                 }
                             }
                     } else if (el.kind == ElementKind.DIAL_KEY || el.kind == ElementKind.BUTTON || el.kind == ElementKind.SIM_BADGE) {
@@ -397,7 +413,15 @@ fun SharedLayoutRenderer(
                 }
 
             Box(
-                modifier = boxMod.padding(el.paddingDp.dp),
+                modifier = boxMod
+                    .let { m -> if (el.marginDp > 0f) m.padding(el.marginDp.dp) else m }
+                    .padding(el.paddingDp.dp)
+                    .let { m ->
+                        val textBg = el.font.textBgHex
+                        if (!textBg.isNullOrBlank()) {
+                            m.background(parseHexColor(textBg, Color.Transparent), RoundedCornerShape(6.dp))
+                        } else m
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 if (!el.imageUri.isNullOrBlank()) {
@@ -482,6 +506,29 @@ fun SharedLayoutRenderer(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun ReusableBackgroundLayer(
+    bg: BackgroundSpec,
+    darkTheme: Boolean,
+    allowBlur: Boolean,
+    modifier: Modifier = Modifier,
+    fallbackWallpaperUri: String = "res://alpine_dusk"
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        RenderScreenBackground(
+            screen = ScreenLayoutSpec(
+                screenType = com.sonic.dialer2.data.ScreenType.DIALPAD,
+                title = "",
+                wallpaperUri = fallbackWallpaperUri,
+                background = bg,
+                elements = emptyList()
+            ),
+            darkTheme = darkTheme,
+            allowBlur = allowBlur
+        )
     }
 }
 
