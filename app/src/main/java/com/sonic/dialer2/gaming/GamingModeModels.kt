@@ -10,6 +10,14 @@ enum class GamingIncomingAction {
 }
 
 @Serializable
+enum class AppPresentationMode {
+    DYNAMIC_ISLAND,
+    FULL_SCREEN,
+    NOTIFICATION_ONLY,
+    ANDROID_DEFAULT
+}
+
+@Serializable
 data class GameAppRule(
     val packageName: String,
     val displayLabel: String,
@@ -18,7 +26,12 @@ data class GameAppRule(
     val keepGameForegroundOnAnswer: Boolean = true,
     val showSpeakerMuteNotification: Boolean = true,
     val respectSilentMode: Boolean = true,
-    val incomingAction: GamingIncomingAction = GamingIncomingAction.HEADS_UP_ONLY
+    val incomingAction: GamingIncomingAction = GamingIncomingAction.HEADS_UP_ONLY,
+    val presentationMode: AppPresentationMode = AppPresentationMode.DYNAMIC_ISLAND,
+    val isGameCategory: Boolean = false,
+    val customVibrationEnabled: Boolean = true,
+    val customSoundEnabled: Boolean = true,
+    val islandOffsetYDp: Float = 12f
 )
 
 @Serializable
@@ -30,6 +43,8 @@ data class GamingModeConfig(
     val keepCallAliveOnHeadsUpDismiss: Boolean = true,
     val respectSystemSilentMode: Boolean = true,
     val defaultSpeakerOnGameAnswer: Boolean = false,
+    val defaultGameMode: AppPresentationMode = AppPresentationMode.DYNAMIC_ISLAND,
+    val defaultNormalAppMode: AppPresentationMode = AppPresentationMode.FULL_SCREEN,
     val configuredGames: List<GameAppRule> = emptyList()
 )
 

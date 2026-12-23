@@ -18,6 +18,9 @@ enum class EditorToolTarget(val label: String) {
     SOUND("Sound"),
     SIM("SIM & Role"),
     GAMING("Gaming"),
+    ISLAND("Island"),
+    DEMO("Demo Call"),
+    MARKET("Catalogue"),
     PROJECT("Project & APK"),
     PERFORMANCE("Performance"),
     SYSTEM("System")
@@ -74,6 +77,9 @@ object SettingsSearchIndex {
         SettingsSearchEntry("sound_haptic", "Sound & Haptic Studio", "Keypad tones, vibration patterns, intensity", EditorToolTarget.SOUND, listOf("sound", "haptic", "vibrate", "vibration", "tone", "dtmf", "ringtone")),
         SettingsSearchEntry("sim_role", "Default Dialer & SIM Settings", "Request dialer role, dual-SIM policy, incoming mode", EditorToolTarget.SIM, listOf("sim", "dual", "default", "dialer", "role", "telecom", "carrier", "ask every time")),
         SettingsSearchEntry("gaming_mode", "Gaming Mode Call Controls", "Per-app rules, heads-up only, keep game foreground", EditorToolTarget.GAMING, listOf("gaming", "game", "heads-up", "banner", "interrupt", "usage access", "silent", "speaker", "mute")),
+        SettingsSearchEntry("island_editor", "Dynamic Island Live Editor", "Width, height, corner, material, border, overlay", EditorToolTarget.ISLAND, listOf("dynamic island", "island", "pill", "notch", "overlay", "floating", "waveform")),
+        SettingsSearchEntry("demo_call", "Demo Call Simulator", "Simulate incoming/outgoing/ongoing without real calls", EditorToolTarget.DEMO, listOf("demo", "simulator", "preview", "test call", "fake call")),
+        SettingsSearchEntry("local_market", "Offline Theme & Island Catalogue", "Apply lightweight local themes and Island presets", EditorToolTarget.MARKET, listOf("marketplace", "catalogue", "packs", "amoled", "aurora", "download")),
         SettingsSearchEntry("project_apk", "Project ZIP & APK Update Manager", "Browse SAF project ZIP, verify APK signer SHA-256", EditorToolTarget.PROJECT, listOf("project", "zip", "apk", "update", "install", "signature", "sha-256", "version", "file")),
         SettingsSearchEntry("perf_profile", "Performance & Low-RAM Profile", "Balanced, Standard, Low RAM (4 GB), Gaming, Reduced Motion", EditorToolTarget.PERFORMANCE, listOf("performance", "ram", "low", "fps", "lag", "reduced motion", "blur", "battery")),
         SettingsSearchEntry("sys_reset", "Autosave, Guides & Reset", "Grid, safe guides, restore default layout", EditorToolTarget.SYSTEM, listOf("system", "reset", "default", "autosave", "grid", "safe guides", "restore"))

@@ -134,7 +134,8 @@ fun CustomiseCentreScreen(
     onRequestDefaultDialer: () -> Unit,
     onSaveAndApply: (DialerLayoutConfig) -> Unit,
     onResetDefault: () -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    onLaunchDemo: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as DialerApplication
@@ -1030,6 +1031,43 @@ fun CustomiseCentreScreen(
 
                             EditorToolTarget.GAMING -> {
                                 GamingModePanel(gamingMode = app.gamingMode, onShowMessage = onShowMessage)
+                            }
+
+                            EditorToolTarget.ISLAND -> {
+                                IslandEditorPanel(
+                                    config = draft.dynamicIsland,
+                                    onChange = { nextIsland -> pushDraft(draft.copy(dynamicIsland = nextIsland), recordUndo = false) }
+                                )
+                            }
+
+                            EditorToolTarget.DEMO -> {
+                                Text("Preview the exact live call screens and Dynamic Island without placing a real call.", color = Color.LightGray, fontSize = 11.sp)
+                                Button(onClick = onLaunchDemo) {
+                                    Text("Launch Demo Call Simulator", fontSize = 11.5.sp)
+                                }
+                            }
+
+                            EditorToolTarget.MARKET -> {
+                                Text("Offline Local Catalogue (remote online backend not configured).", color = Color(0xFFFCD34D), fontSize = 10.5.sp)
+                                com.sonic.dialer2.data.LocalCatalogue.packs.forEach { pack ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF0E1624))
+                                            .padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(pack.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp)
+                                            Text("${pack.kind.label} · ${pack.sizeKb} KB · ${pack.description}", color = Color(0xFF94A3B8), fontSize = 9.5.sp, maxLines = 2)
+                                        }
+                                        TextButton(onClick = {
+                                            pushDraft(pack.applyToConfig(draft))
+                                            onShowMessage("Applied ${pack.name}")
+                                        }) { Text("Apply", fontSize = 11.sp) }
+                                    }
+                                }
                             }
 
                             EditorToolTarget.PROJECT -> {

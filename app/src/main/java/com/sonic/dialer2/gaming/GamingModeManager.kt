@@ -60,13 +60,58 @@ class GamingModeManager(private val context: Context) {
                 if (it.packageName == app.packageName) it.copy(enabled = !it.enabled) else it
             }
         } else {
+            val defaultMode = if (app.likelyGame) _config.value.defaultGameMode else _config.value.defaultNormalAppMode
             current + GameAppRule(
                 packageName = app.packageName,
                 displayLabel = app.label,
-                enabled = true
+                enabled = true,
+                isGameCategory = app.likelyGame,
+                presentationMode = defaultMode,
+                suppressFullScreenIncoming = defaultMode != AppPresentationMode.FULL_SCREEN
             )
         }
         saveConfig(_config.value.copy(configuredGames = updated))
+    }
+
+    fun setAppPresentationMode(app: InstalledLauncherApp, mode: AppPresentationMode) {
+        val current = _config.value.configuredGames
+        val existing = current.find { it.packageName == app.packageName }
+        val rule = GameAppRule(
+            packageName = app.packageName,
+            displayLabel = app.label,
+            enabled = true,
+            isGameCategory = app.likelyGame,
+            presentationMode = mode,
+            suppressFullScreenIncoming = mode != AppPresentationMode.FULL_SCREEN,
+            keepGameForegroundOnAnswer = mode != AppPresentationMode.FULL_SCREEN,
+            incomingAction = when (mode) {
+                AppPresentationMode.FULL_SCREEN -> GamingIncomingAction.ALLOW_FULLSCREEN
+                AppPresentationMode.NOTIFICATION_ONLY -> GamingIncomingAction.AUTO_SILENCE_HEADS_UP
+                else -> GamingIncomingAction.HEADS_UP_ONLY
+            }
+        )
+        val updated = if (existing != null) {
+            current.map { if (it.packageName == app.packageName) rule else it }
+        } else {
+            current + rule
+        }
+        saveConfig(_config.value.copy(configuredGames = updated))
+    }
+
+    fun bulkSetAppMode(apps: List<InstalledLauncherApp>, mode: AppPresentationMode) {
+        val currentMap = _config.value.configuredGames.associateBy { it.packageName }.toMutableMap()
+        apps.forEach { app ->
+            currentMap[app.packageName] = GameAppRule(
+                packageName = app.packageName,
+                displayLabel = app.label,
+                enabled = true,
+                isGameCategory = app.likelyGame,
+                presentationMode = mode,
+                suppressFullScreenIncoming = mode != AppPresentationMode.FULL_SCREEN,
+                keepGameForegroundOnAnswer = mode != AppPresentationMode.FULL_SCREEN
+            )
+        }
+        saveConfig(_config.value.copy(configuredGames = currentMap.values.toList()))
     }
 
     fun updateGameRule(rule: GameAppRule) {
@@ -229,16 +274,25 @@ class GamingModeManager(private val context: Context) {
         )
     }
 
-    fun shouldSuppressFullScreenIncoming(): Boolean {
-        val status = evaluateRuntimeStatus()
+    fun resolvePresentationMode(fallbackMode: AppPresentationMode = AppPresentationMode.FULL_SCREEN): AppPresentationMode {
         val cfg = _config.value
-        val suppress = status.isGamingActive && (
-            status.matchedRule?.let {
-                it.suppressFullScreenIncoming && it.incomingAction != GamingIncomingAction.ALLOW_FULLSCREEN
-            } ?: cfg.suppressFullScreenGloballyInGaming
-        )
-        lastIncomingHandledInGaming = suppress
-        return suppress
+        val status = evaluateRuntimeStatus()
+        if (cfg.manualOverrideActive) {
+            lastIncomingHandledInGaming = true
+            return AppPresentationMode.DYNAMIC_ISLAND
+        }
+        val matched = status.matchedRule
+        if (matched != null && matched.enabled) {
+            val resolved = matched.presentationMode
+            lastIncomingHandledInGaming = resolved != AppPresentationMode.FULL_SCREEN
+            return resolved
+        }
+        lastIncomingHandledInGaming = fallbackMode != AppPresentationMode.FULL_SCREEN
+        return fallbackMode
+    }
+
+    fun shouldSuppressFullScreenIncoming(): Boolean {
+        return resolvePresentationMode() != AppPresentationMode.FULL_SCREEN
     }
 
     fun shouldKeepGameForegroundOnAnswer(): Boolean {

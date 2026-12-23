@@ -22,6 +22,7 @@
         xmlns:tools="http://schemas.android.com/tools"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
         <intent>
@@ -106,6 +107,11 @@
                 <action android:name="android.telecom.InCallService" />
             </intent-filter>
         </service>
+
+        <!-- Optional Floating Dynamic Island Overlay (started only when user grants overlay permission) -->
+        <service
+            android:name=".island.DynamicIslandOverlayService"
+            android:exported="false" />
 
         <!-- Notification action receiver for Accept / Decline / Hangup / Central Callback -->
         <receiver

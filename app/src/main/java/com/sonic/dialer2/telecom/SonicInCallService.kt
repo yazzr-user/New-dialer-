@@ -6,6 +6,8 @@ import android.telecom.CallAudioState
 import android.telecom.InCallService
 import com.sonic.dialer2.DialerApplication
 import com.sonic.dialer2.InCallActivity
+import com.sonic.dialer2.gaming.AppPresentationMode
+import com.sonic.dialer2.island.DynamicIslandOverlayService
 
 class SonicInCallService : InCallService() {
 
@@ -27,14 +29,35 @@ class SonicInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
+        val app = application as DialerApplication
+        val state = CallStateRepository.getCallStateCompat(call)
+        val number = call.details?.handle?.schemeSpecificPart.orEmpty()
+
+        // Respect local offline block list on incoming ringing calls
+        if (state == Call.STATE_RINGING && app.blockList.isBlocked(number)) {
+            runCatching { call.reject(false, null) }
+            return
+        }
+
         call.registerCallback(callCallback)
         CallStateRepository.addCall(call)
 
-        val app = application as DialerApplication
-        val state = CallStateRepository.getCallStateCompat(call)
-        val suppressFullScreen = state == Call.STATE_RINGING && app.gamingMode.shouldSuppressFullScreenIncoming()
+        val fallback = app.layoutStorage.config.value.defaultIncomingMode
+        val mode = if (state == Call.STATE_RINGING) {
+            app.gamingMode.resolvePresentationMode(fallback)
+        } else {
+            AppPresentationMode.FULL_SCREEN
+        }
 
+        val suppressFullScreen = state == Call.STATE_RINGING && mode != AppPresentationMode.FULL_SCREEN
         updateNotificationOrScreen(call, state, suppressFullScreen)
+
+        if (state == Call.STATE_RINGING && mode == AppPresentationMode.DYNAMIC_ISLAND) {
+            val islandCfg = app.layoutStorage.config.value.dynamicIsland
+            if (islandCfg.enabled && islandCfg.useOverlayWhenPermitted) {
+                DynamicIslandOverlayService.showIfPermitted(this)
+            }
+        }
 
         val shouldOpenFullScreen = when {
             suppressFullScreen -> false
@@ -56,6 +79,7 @@ class SonicInCallService : InCallService() {
 
         if (CallStateRepository.activeCallsCount() == 0) {
             val app = application as DialerApplication
+            DynamicIslandOverlayService.hide(this)
             app.gamingMode.clearIncomingGamingSession()
             app.callNotifications.cancelActiveCallNotification()
         }
@@ -80,6 +104,7 @@ class SonicInCallService : InCallService() {
     }
 
     override fun onDestroy() {
+        DynamicIslandOverlayService.hide(this)
         CallStateRepository.detachService()
         super.onDestroy()
     }
@@ -118,6 +143,7 @@ class SonicInCallService : InCallService() {
                 if (disconnectCode == android.telecom.DisconnectCause.MISSED) {
                     app.callNotifications.showMissedCallNotification(displayName, number)
                 }
+                DynamicIslandOverlayService.hide(this)
                 app.gamingMode.clearIncomingGamingSession()
                 app.callNotifications.cancelActiveCallNotification()
             }

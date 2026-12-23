@@ -2,6 +2,7 @@ package com.sonic.dialer2
 
 import android.app.Application
 import com.sonic.dialer2.data.AssetManager
+import com.sonic.dialer2.data.BlockListStore
 import com.sonic.dialer2.data.LayoutStorage
 import com.sonic.dialer2.data.ThemePackageManager
 import com.sonic.dialer2.gaming.GamingModeManager
@@ -36,6 +37,9 @@ class DialerApplication : Application() {
     lateinit var projectWorkspace: ProjectWorkspaceManager
         private set
 
+    lateinit var blockList: BlockListStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         layoutStorage = LayoutStorage(this)
@@ -46,6 +50,7 @@ class DialerApplication : Application() {
         callNotifications = CallNotificationManager(this)
         gamingMode = GamingModeManager(this)
         projectWorkspace = ProjectWorkspaceManager(this)
+        blockList = BlockListStore(this)
         callNotifications.ensureChannels()
     }
 

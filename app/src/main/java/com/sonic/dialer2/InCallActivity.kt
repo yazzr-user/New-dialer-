@@ -112,8 +112,10 @@ class InCallActivity : ComponentActivity() {
                     }
                 }
 
-                val mm = elapsedSec / 60L
+                val hh = elapsedSec / 3600L
+                val mm = (elapsedSec % 3600L) / 60L
                 val ss = elapsedSec % 60L
+                val timerFormatted = if (hh > 0L) "%02d:%02d:%02d".format(hh, mm, ss) else "%02d:%02d".format(mm, ss)
                 val status = when (activeCall.state) {
                     Call.STATE_RINGING -> "Incoming call"
                     Call.STATE_DIALING, Call.STATE_CONNECTING -> "Calling..."
@@ -135,7 +137,7 @@ class InCallActivity : ComponentActivity() {
                         phoneNumber = activeCall.number,
                         statusText = status,
                         simBadgeText = activeCall.simLabel,
-                        durationText = "%02d:%02d".format(mm, ss),
+                        durationText = timerFormatted,
                         isMuted = activeCall.isMuted,
                         isSpeakerOn = activeCall.isSpeakerOn,
                         isBluetoothOn = activeCall.isBluetoothOn,

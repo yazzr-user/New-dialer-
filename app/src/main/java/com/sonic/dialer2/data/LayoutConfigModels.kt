@@ -1,5 +1,7 @@
 package com.sonic.dialer2.data
 
+import com.sonic.dialer2.gaming.AppPresentationMode
+import com.sonic.dialer2.island.DynamicIslandConfig
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -267,14 +269,25 @@ data class SoundHapticSpec(
 
 @Serializable
 data class DialerLayoutConfig(
-    val version: Int = 4,
+    val version: Int = 5,
     val themeId: String = "theme_obsidian_classic",
     val presetName: String = "Obsidian Classic",
     val darkTheme: Boolean = true,
+    val amoledMode: Boolean = false,
+    val oneHandedMode: Boolean = false,
+    val highContrastMode: Boolean = false,
+    val largeTextMode: Boolean = false,
+    val autoClearAfterCall: Boolean = false,
+    val rememberLastTab: Boolean = true,
+    val lastTabIndex: Int = 0,
     val performanceProfile: PerformanceProfile = PerformanceProfile.BALANCED,
     val lowPerformanceMode: Boolean = false,
     val reducedMotion: Boolean = false,
     val fullScreenIncoming: Boolean = true,
+    val defaultIncomingMode: AppPresentationMode = AppPresentationMode.FULL_SCREEN,
+    val defaultOutgoingMode: AppPresentationMode = AppPresentationMode.FULL_SCREEN,
+    val defaultOngoingMode: AppPresentationMode = AppPresentationMode.FULL_SCREEN,
+    val dynamicIsland: DynamicIslandConfig = DynamicIslandConfig(),
     val autosaveEnabled: Boolean = true,
     val showGrid: Boolean = false,
     val snapToGrid: Boolean = true,
